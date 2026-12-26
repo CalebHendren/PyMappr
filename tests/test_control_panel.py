@@ -232,6 +232,29 @@ def test_a_child_cannot_be_moved_out_of_its_parents_block(tk_root):
     assert overrides == {}
 
 
+def test_a_heading_moves_with_the_rows_under_it(tk_root):
+    # Swapping only the two headings left the first one's species under the
+    # second.
+    overrides: dict = {}
+    dialog = LegendEditorDialog(tk_root, _rows(), overrides, lambda: None)
+    dialog._move(3, -1)          # Xanthopygus above Eleusis
+    tk_root.update_idletasks()
+    order = sorted(overrides, key=lambda key: overrides[key]["order"])
+    assert order == [row_key("color", "Xanthopygus"),
+                     row_key("color", "Eleusis"),
+                     row_key("pair", "Eleusis", "andina"),
+                     row_key("pair", "Eleusis", "chapadensis")]
+
+
+def test_a_heading_can_move_down_past_its_own_rows(tk_root):
+    overrides: dict = {}
+    dialog = LegendEditorDialog(tk_root, _rows(), overrides, lambda: None)
+    dialog._move(0, 1)
+    tk_root.update_idletasks()
+    order = sorted(overrides, key=lambda key: overrides[key]["order"])
+    assert order[0] == row_key("color", "Xanthopygus")
+
+
 def test_reset_clears_every_override(tk_root):
     overrides = {row_key("color", "Eleusis"): {"label": "x"}}
     dialog = LegendEditorDialog(tk_root, _rows(), overrides, lambda: None)

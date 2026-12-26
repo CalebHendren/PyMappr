@@ -425,13 +425,19 @@ class LayerStore:
             cache_name = LAYER_SPECS[key].directory_for_zoom(zoom)
         else:
             cache_name = key
-        cache_key = (cache_name, crs)
+        # Two maps can share a CRS and not a region: "Lambert: Africa", and
+        # the custom one centred on Africa.
+        region = None if clip_shape is None else clip_shape.wkb
+        cache_key = (cache_name, crs, region)
         if cache_key not in self._projected:
             from shapely.geometry import box
 
             gdf = self.frame(key, zoom=zoom)
             if clip_shape is not None:
                 gdf = gdf.clip(clip_shape)
+                # An edge is reprojected by its two ends and drawn straight
+                # between them; the clip leaves edges as long as the map.
+                gdf = gdf.set_geometry(gdf.geometry.segmentize(1.0))
             elif max_lat < 90.0:
                 gdf = gdf.clip(box(-180, -max_lat, 180, max_lat))
             self._projected[cache_key] = gdf.to_crs(crs)

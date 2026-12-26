@@ -182,6 +182,10 @@ def apply_override(style: PointStyle | None,
         size=float(override.get("size") or style.size))
 
 
+# What group_points calls the rows whose name column is empty.
+BLANK_GROUP = "(blank)"
+
+
 def group_points(frame: pd.DataFrame, group_by: str | None):
     """Split a point frame into ordered (label, sub_frame) pairs.
 
@@ -198,7 +202,7 @@ def group_points(frame: pd.DataFrame, group_by: str | None):
     groups = []
     for label in labels:
         sub = frame[values == label]
-        groups.append((label if label else "(blank)", sub))
+        groups.append((label if label else BLANK_GROUP, sub))
     return groups
 
 
@@ -214,8 +218,8 @@ def default_styles(labels: list[str],
 
     With *color_keys* (one value per label, e.g. the "Color by" column),
     groups sharing a color key share a color - Felines one color, Canines
-    another - while the symbol cycles within each color group, so domestic
-    cats, lions and cheetahs each get their own shape.
+    another - while the symbol cycles within each color, so domestic cats,
+    lions and cheetahs each get their own shape.
 
     *palette_offset* starts the color rotation further into the palette,
     so several datasets shown on one map get distinct default colors.
@@ -232,14 +236,18 @@ def default_styles(labels: list[str],
         }
 
     color_order = list(dict.fromkeys(color_keys))
-    seen_in_group: dict[str, int] = {}
+    seen_in_color: dict[str, int] = {}
     styles: dict[str, PointStyle] = {}
     for label, key in zip(labels, color_keys):
-        shape_idx = seen_in_group.get(key, 0)
-        seen_in_group[key] = shape_idx + 1
-        color_idx = color_order.index(key) + palette_offset
+        # Shapes start again with each palette colour, not with each colour
+        # group: with more groups than colours, two groups share one, and
+        # their members must not look alike.
+        color = palette[(color_order.index(key) + palette_offset)
+                        % len(palette)]
+        shape_idx = seen_in_color.get(color, 0)
+        seen_in_color[color] = shape_idx + 1
         styles[label] = PointStyle(
-            color=palette[color_idx % len(palette)],
+            color=color,
             marker=MARKER_CYCLE[shape_idx % len(MARKER_CYCLE)])
     return styles
 
@@ -298,20 +306,28 @@ def owner_map(frame: pd.DataFrame, symbol_key: str, color_key: str) -> dict:
 
 
 def marker_load(frame: pd.DataFrame, color_key: str | None,
-                symbol_key: str | None, hierarchy: str = "auto") -> int:
+                symbol_key: str | None, hierarchy: str = "auto",
+                palette: list[str] | None = None) -> int:
     """How many shapes the reader has to tell apart on the map.
 
-    Under nesting that is the largest number of symbol values inside any one
-    color group (shapes restart per group); otherwise every symbol value needs
-    its own shape. Compare against :data:`LEGIBLE_MARKER_LIMIT`.
+    Under nesting that is the largest number of symbol values drawn in any
+    one color (shapes restart per palette color); otherwise every symbol
+    value needs its own shape. Compare against :data:`LEGIBLE_MARKER_LIMIT`.
     """
     if not symbol_key or symbol_key not in frame.columns or frame.empty:
         return 0
     symbols = frame[symbol_key].fillna("")
     if not resolve_nesting(frame, color_key, symbol_key, hierarchy):
         return int(symbols.nunique())
-    colors = frame[color_key].fillna("")
-    return int(symbols.groupby(colors.values).nunique().max())
+    size = len(palette or DEFAULT_PALETTE)
+    shade = {value: index % size for index, value
+             in enumerate(dict.fromkeys(frame[color_key].fillna("")))}
+    owner = owner_map(frame, symbol_key, color_key)
+    load: dict[int, int] = {}
+    for value in symbols.unique():
+        color = shade[owner[value]]
+        load[color] = load.get(color, 0) + 1
+    return max(load.values())
 
 
 def attribute_style_maps(frame: pd.DataFrame, color_key: str | None,
@@ -343,11 +359,12 @@ def attribute_style_maps(frame: pd.DataFrame, color_key: str | None,
         # Shapes may only repeat when a color tells the repeats apart.
         owner = (owner_map(frame, symbol_key, color_key)
                  if nested else {})
-        seen_in_group: dict[str, int] = {}
+        seen_in_color: dict[str, int] = {}
         for value in dict.fromkeys(frame[symbol_key].fillna("")):
-            group = owner.get(value, "")
-            index = seen_in_group.get(group, 0)
-            seen_in_group[group] = index + 1
+            # By colour rather than by group, as in default_styles.
+            color = color_map.get(owner.get(value), "")
+            index = seen_in_color.get(color, 0)
+            seen_in_color[color] = index + 1
             symbol_map[value] = MARKER_CYCLE[index % len(MARKER_CYCLE)]
     return color_map, symbol_map
 
@@ -400,6 +417,11 @@ def _override_for(style: PointStyle, overrides: dict, cval: str, sval: str,
                   nested: bool, has_color_key: bool = True) -> PointStyle:
     """Apply whichever legend row's customization governs this combination."""
     if nested:
+        # The row heading a block names its colour, so its children wear it
+        # unless one was given a colour of its own.
+        heading = overrides.get(row_key("color", cval)) or {}
+        style = PointStyle(color=heading.get("color") or style.color,
+                           marker=style.marker, size=style.size)
         return apply_override(style, overrides.get(row_key("pair", cval,
                                                            sval)))
     # Crossed: color comes from the color row, shape and size from the

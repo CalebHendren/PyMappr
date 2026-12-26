@@ -2,6 +2,7 @@
 
 import matplotlib.markers
 import pandas as pd
+import pytest
 
 from pymappr.styling.styles import (BLACK_AND_WHITE, BLACK_AND_WHITE_NAME,
                                     DEFAULT_PALETTE, MARKER_CYCLE, MARKERS,
@@ -278,3 +279,38 @@ def test_nested_pair_override_still_governs_the_whole_combination():
     style = next(s for label, s, _ in groups
                  if label == "Hemiptera / Reduviidae")
     assert (style.color, style.marker) == ("#ff0000", "Square")
+
+
+# ---------------------------------------- more colour groups than colours
+
+
+def _genera(genera, species=3):
+    rows = [(f"G{g}", f"G{g} s{s}") for g in range(genera)
+            for s in range(species)]
+    return pd.DataFrame(rows, columns=["genus", "species"])
+
+
+@pytest.mark.parametrize("palette, genera", [
+    (["#000000", "#888888"], 4), (None, 11)])
+def test_no_two_species_look_alike_when_genera_share_a_colour(palette,
+                                                              genera):
+    from pymappr.styling.styles import owner_map
+
+    palette = palette or DEFAULT_PALETTE
+    frame = _genera(genera, species=2)
+    colors, symbols = attribute_style_maps(frame, "genus", "species", palette)
+    owner = owner_map(frame, "species", "genus")
+    looks = [(colors[owner[s]], symbols[s]) for s in frame["species"]]
+    assert len(set(looks)) == len(frame)
+
+    styles = default_styles(list(frame["species"]),
+                            color_keys=list(frame["genus"]), palette=palette)
+    looks = [(style.color, style.marker) for style in styles.values()]
+    assert len(set(looks)) == len(frame)
+
+
+def test_the_shape_count_follows_the_colours_the_genera_share():
+    frame = _genera(4, species=3)
+    assert marker_load(frame, "genus", "species") == 3
+    assert marker_load(frame, "genus", "species",
+                       palette=["#000000", "#888888"]) == 6

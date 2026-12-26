@@ -83,7 +83,8 @@ def _py_config(config: dict) -> str:
                  f"'min_lat': {_py(proj['min_lat'])}, "
                  f"'lon_0': {_py(proj['lon_0'])}, "
                  f"'lon_halfspan': {_py(proj['lon_halfspan'])}, "
-                 f"'hemisphere': {_py(proj['hemisphere'])}}}")
+                 f"'hemisphere': {_py(proj['hemisphere'])}, "
+                 f"'cut': {_py(proj['cut'])}}}")
     lines.append(f'CLIP_CAP = {_py(config["clip_cap"])}'
                  "  # (lon0, lat0, radius) visible cap for the globe, "
                  "else None")
@@ -218,7 +219,7 @@ def _py_inset(inset: dict | None) -> list[str]:
     lines.append("INSET = {")
     for key in ("projection", "crs", "rect", "lon_0", "lat_0", "min_lat",
                 "max_lat", "lon_halfspan", "hemisphere", "clip_cap", "band",
-                "limits", "zoom", "points", "point_scale", "frame_width",
+                "cut", "limits", "offsets", "zoom", "points", "point_scale", "frame_width",
                 "clear"):
         lines.append(f"    {_py(key)}: {_py(inset[key])},")
     lines.append("    'layers': [")

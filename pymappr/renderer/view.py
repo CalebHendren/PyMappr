@@ -455,9 +455,9 @@ class ViewMixin:
         center past the antimeridian, shift it one world-width back. The
         neighbouring world copies keep the map seamless while crossing.
 
-        The orthographic globe is a disk, not a repeating strip, so it does
-        not wrap."""
-        if self._in_wrap or self.proj.hemisphere:
+        The orthographic globe is a disk and a regional map one region, not
+        a repeating strip, so they do not wrap."""
+        if self._in_wrap or not self.proj.repeats:
             return
         wx0, wx1 = self.proj.bounds[0], self.proj.bounds[1]
         world_w = wx1 - wx0
@@ -523,6 +523,10 @@ class ViewMixin:
             legend.remove()
 
     def _rebuild_scene(self, respin: bool = False) -> None:
+        # A grid every ten degrees is one every ten metres on the new axes:
+        # let go of it before anything can draw.
+        for axis in (self.ax.xaxis, self.ax.yaxis):
+            axis.set_major_locator(AutoLocator())
         # Move the camera into the new projection's coordinates first:
         # everything downstream (graticule locators, label culling) reads
         # the axis limits. A *respin* only re-centred the globe, so the view
@@ -554,8 +558,7 @@ class ViewMixin:
         self._refresh_inset()
 
     def _offsets(self) -> tuple[float, ...]:
-        # The orthographic globe is a single disk: no wrap-around copies.
-        if self.proj.hemisphere:
+        if not self.proj.repeats:
             return (0.0,)
         world_w = self.proj.world_width
         return tuple(k * world_w for k in _WRAP_OFFSETS)
@@ -628,14 +631,14 @@ class ViewMixin:
     def _projected_graticule(self) -> list:
         """Graticule drawn as projected polylines (curved projections)."""
         step = self._graticule
-        max_lat = self.proj.max_lat
+        min_lat, max_lat = self.proj.min_lat, self.proj.max_lat
         segments = []
         for lon in np.arange(-180, 180 + step / 2, step):
-            lats = np.linspace(-max_lat, max_lat, 91)
+            lats = np.linspace(min_lat, max_lat, 91)
             xs, ys = self.proj.forward(np.full_like(lats, lon), lats)
             segments.append(np.column_stack([xs, ys]))
         for lat in np.arange(-90, 90 + step / 2, step):
-            if abs(lat) > max_lat:
+            if not min_lat <= lat <= max_lat:
                 continue
             # Traced across the region around the centre: from -180 to 180
             # a regional projection would wrap part of the line round to
@@ -770,12 +773,31 @@ class ViewMixin:
         try:
             self.fig.set_size_inches(new_w, new_h, forward=False)
             self.ax.set_position(list(rect))
+            self._place_for_size()
             yield
         finally:
             self.fig.set_size_inches(*old_size, forward=False)
             self.ax.set_position(list(old_bounds))
+            self._place_for_size()
             self._suspend_resize = was_suspended
             self.redraw()
+
+    def _place_for_size(self) -> None:
+        """Place again what is laid out by the size of its lettering, which
+        keeps its points while the map around it grows or shrinks: labels
+        that no longer fit give way, and the inset and the legend step
+        clear of the scale bar."""
+        self._refresh_labels()
+        self._apply_scale_bar()
+        self._refresh_inset()
+        self._update_legend()
+
+    def export_margins(self, width_cm: float | None = None
+                       ) -> tuple[float, float, float, float]:
+        """The saved image's axes box as figure fractions (left, bottom,
+        right, top), for the code export."""
+        _size, (x, y, width, height) = self._export_geometry(width_cm)
+        return x, y, x + width, y + height
 
     def _save_tiff(self, path: str, dpi: int) -> None:
         """Write a TIFF the way journals ask for one (Zootaxa, Phytotaxa):

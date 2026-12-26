@@ -21,8 +21,12 @@ PROJECT_FILETYPES = [("PyMappr project", "*" + PROJECT_EXTENSION),
 class ProjectFilesMixin:
     """Project files and the session."""
 
-    def _snapshot(self) -> str:
-        return json.dumps(self._collect_state(), sort_keys=True, default=str)
+    def _snapshot(self, state: dict | None = None) -> str:
+        """What unsaved changes are looked for in. The view is left out:
+        resizing the window changes it, and zooming is not editing."""
+        state = dict(self._collect_state() if state is None else state)
+        state.pop("view", None)
+        return json.dumps(state, sort_keys=True, default=str)
 
     def _mark_clean(self) -> None:
         self._clean_snapshot = self._snapshot()
@@ -88,8 +92,7 @@ class ProjectFilesMixin:
             messagebox.showerror("Open project", str(exc), parent=self.root)
             return
         before = self._collect_state()
-        was_clean = (json.dumps(before, sort_keys=True, default=str)
-                     == self._clean_snapshot)
+        was_clean = self._snapshot(before) == self._clean_snapshot
         try:
             self._apply_state(state)
         except Exception as exc:  # noqa: BLE001 - corrupt/edited file
@@ -229,8 +232,7 @@ class ProjectFilesMixin:
             state = self._collect_state()
             # Unsaved changes stay unsaved across a restart, so New or Open
             # after relaunching still offers to save them.
-            unsaved = (json.dumps(state, sort_keys=True, default=str)
-                       != self._clean_snapshot)
+            unsaved = self._snapshot(state) != self._clean_snapshot
             state["project_path"] = (str(self.project_path)
                                      if self.project_path else "")
             state["project_name"] = self.project_name
@@ -240,6 +242,18 @@ class ProjectFilesMixin:
                                   self.project_name, state)
         except Exception:  # noqa: BLE001 - never block closing the app
             pass
+
+    def _set_session_aside(self, path: Path) -> None:
+        """Keep a session that would not open (from a newer PyMappr, or
+        damaged), which closing the app would otherwise overwrite."""
+        self._apply_state(json.loads(json.dumps(self._default_state)))
+        kept = path.with_name(path.name + ".bad")
+        try:
+            path.replace(kept)
+        except OSError:
+            return
+        self.set_status("Could not restore your previous session. It is "
+                        f"kept as {kept}")
 
     def _restore_session(self) -> None:
         path = projects.session_path()
@@ -265,4 +279,4 @@ class ProjectFilesMixin:
             if self.entries:
                 self.set_status("Restored your previous session.")
         except Exception:  # noqa: BLE001 - a bad session must not block startup
-            pass
+            self._set_session_aside(path)

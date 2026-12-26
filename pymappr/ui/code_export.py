@@ -91,38 +91,29 @@ class CodeExportDialog(Dialog):
 
     # ------------------------------------------------------------- code
 
-    def _figure_size(self) -> tuple[float, float] | None:
-        """The exported map size in inches, so the generated code keeps the
-        same geometry (fonts and markers at the same relative scale). For a
-        portrait map this is the cropped map, not the letterboxed canvas,
-        at the print width chosen for saving the map."""
+    def _drawn(self) -> tuple[dict, tuple[float, float] | None]:
+        """The project state with the map as the renderer drew it, and the
+        image's size at the print width chosen for saving, so the code
+        keeps the same geometry (fonts and markers at the same scale)."""
+        state = self.app._collect_state()
         try:
-            try:
-                width_cm = parse_print_width(
-                    self.app.panel.export_width_var.get())
-            except ValueError:
-                width_cm = None
-            width, height = self.app.renderer.export_size_inches(width_cm)
-            return float(width), float(height)
+            width_cm = parse_print_width(self.app.panel.export_width_var.get())
+        except ValueError:
+            width_cm = None
+        entry = self.app._active_entry()
+        filtered = (entry is not None and len(self.app._filtered_frame(entry))
+                    < len(entry.dataset.frame))
+        try:
+            return codegen.drawn_state(state, self.app.renderer, width_cm,
+                                       filtered)
         except Exception:  # noqa: BLE001 - fall back to the default size
-            return None
-
-    def _state(self) -> dict:
-        """The project state, plus the inset map as the renderer drew it:
-        the script redraws the inset's resolved region and projection,
-        which the stored options alone do not pin down."""
-        state = dict(self.app._collect_state())
-        inset_export = getattr(self.app.renderer, "inset_export", None)
-        if inset_export is not None:
-            state["inset_export"] = inset_export()
-        return state
+            return state, None
 
     def _generate(self) -> str:
-        return codegen.generate_code(self._state(),
-                                     self.app.entries,
+        state, size = self._drawn()
+        return codegen.generate_code(state, self.app.entries,
                                      self._language_var.get(),
-                                     self.app.project_name,
-                                     figure_size=self._figure_size())
+                                     self.app.project_name, figure_size=size)
 
     def _refresh(self) -> None:
         """Selecting a language box pastes that language's pre-made
@@ -182,9 +173,10 @@ class CodeExportDialog(Dialog):
         dependency manifest) that an IDE can be pointed at directly."""
         language = self._language_var.get()
         try:
+            state, size = self._drawn()
             files = codegen.generate_working_directory(
-                self._state(), self.app.entries, language,
-                self.app.project_name, figure_size=self._figure_size())
+                state, self.app.entries, language,
+                self.app.project_name, figure_size=size)
         except Exception as exc:  # noqa: BLE001 - show any build error
             self._status.config(text=f"Could not build the project: {exc}")
             return

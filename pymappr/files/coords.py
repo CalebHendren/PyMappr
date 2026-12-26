@@ -17,6 +17,10 @@ _DEG_MARK = "[°ºd]|deg(?:rees)?"
 _MIN_MARK = "[′ʹ']|m(?:in(?:utes)?)?"
 _SEC_MARK = "[″ʺ\"]|''|s(?:ec(?:onds)?)?"
 
+# What autocorrect and typesetting turn quotes and minus signs into.
+_PLAIN = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"',
+                        "\u201d": '"', "\u2212": "-", "\u2013": "-"})
+
 _NUM = r"\d+(?:[.,]\d+)?(?![\d.,])"
 
 _DMS_RE = re.compile(
@@ -69,7 +73,7 @@ def parse_coordinate(value: object, kind: str = "longitude") -> float:
             raise CoordinateError(f"{kind} {result} out of range ±{limit}")
         return result
 
-    text = str(value).strip()
+    text = str(value).translate(_PLAIN).strip()
     if not text:
         raise CoordinateError(f"missing {kind}")
 

@@ -67,8 +67,10 @@ a = Analysis(
         "pymappr.app",
         "matplotlib.backends.backend_tkagg",
         # pandas loads its Excel engine lazily; without this the frozen
-        # app cannot import .xlsx workbooks.
+        # app cannot import .xlsx, .xls or .ods workbooks.
         "openpyxl",
+        "xlrd",
+        *collect_submodules("odf"),
         # Pillow finds Tk through this module at runtime, when matplotlib's
         # toolbar makes its icons; without it the frozen app dies on start
         # with "No module named 'PIL._tkinter_finder'".

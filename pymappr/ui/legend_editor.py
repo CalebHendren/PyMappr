@@ -161,22 +161,29 @@ class LegendEditorDialog(Dialog):
             self._set(key, "size", size, redraw)
 
     def _move(self, index: int, step: int) -> None:
-        """Move a row up or down.
-
-        Reordering writes an explicit position for *every* row, not just the
-        two that swapped: a partial ordering would leave untouched rows to
-        fall to the end, which is not what dragging one row up should do.
-        """
-        target = index + step
-        if not 0 <= target < len(self.rows):
-            return
-        # A nested child may only move within its own parent's block, and a
-        # parent moves as a block; swapping across the boundary would put a
-        # species under the wrong genus.
-        if self.rows[index][3] != self.rows[target][3]:
-            return
-        self.rows[index], self.rows[target] = (self.rows[target],
-                                               self.rows[index])
+        """Move a row up or down, past the next one of its kind: a heading
+        takes the rows under it along, and a row under a heading stays under
+        it."""
+        rows = self.rows
+        if rows[index][3]:
+            blocks = [[row] for row in rows]
+            position, target = index, index + step
+            if not 0 <= target < len(rows) or not rows[target][3]:
+                return
+        else:
+            blocks = []
+            for number, row in enumerate(rows):
+                if row[3] and blocks:
+                    blocks[-1].append(row)
+                    continue
+                if number == index:
+                    position = len(blocks)
+                blocks.append([row])
+            target = position + step
+            if not 0 <= target < len(blocks):
+                return
+        blocks[position], blocks[target] = blocks[target], blocks[position]
+        self.rows = [row for block in blocks for row in block]
         # Write a position for *every* row, not just the two that swapped:
         # a partial ordering would let untouched rows fall to the end, which
         # is not what moving one row up should do.

@@ -19,7 +19,7 @@ __all__ = ["PROJECT_EXTENSION", "DatasetEntry", "config_dir",
            "session_path", "entry_to_dict",
            "entry_from_dict", "save_project", "load_project",
            "list_projects", "delete_project", "rename_project",
-           "safe_filename", "RESERVED_FILENAMES"]
+           "safe_filename", "write_whole", "RESERVED_FILENAMES"]
 
 PROJECT_EXTENSION = ".pymappr"
 _FORMAT = "pymappr-project"
@@ -45,6 +45,19 @@ def config_dir() -> Path:
     return base / "PyMappr"
 
 
+def write_whole(path: Path, text: str) -> None:
+    """Write a file so that it is either the new one or the old one. A
+    full disk or a crash part-way leaves what was there untouched."""
+    path = path.resolve()       # replace a link's target, not the link
+    part = path.with_name(path.name + ".part")
+    try:
+        part.write_text(text, encoding="utf-8")
+        os.replace(part, path)
+    except OSError:
+        part.unlink(missing_ok=True)
+        raise
+
+
 def _settings_path() -> Path:
     return config_dir() / "settings.json"
 
@@ -66,7 +79,7 @@ def save_settings(settings: dict) -> None:
     path = _settings_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+        write_whole(path, json.dumps(settings, indent=2))
     except OSError:
         pass  # settings are conveniences; never block the app on them
 
@@ -249,7 +262,7 @@ def save_project(path: str | Path, name: str, state: dict) -> None:
     }
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(document), encoding="utf-8")
+    write_whole(path, json.dumps(document))
 
 
 def load_project(path: str | Path) -> tuple[str, dict]:

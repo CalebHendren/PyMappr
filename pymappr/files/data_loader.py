@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import codecs
 import csv
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -95,18 +97,20 @@ def read_table(path: str, headers: bool = True,
                                   header=header, dtype=str,
                                   keep_default_na=False)
         except ImportError as exc:
-            raise ValueError(
-                f"Reading {ext} files needs an extra library that is not "
-                f"installed ({exc}).\nSaving the sheet as .xlsx or .csv "
-                "and importing that will work.") from exc
+            raise _missing_library(ext, exc) from exc
     else:
-        # .csv is comma separated and .tsv tab separated; for anything
-        # else (e.g. .txt) sniff the delimiter from the file.
-        sep = {".csv": ",", ".tsv": "\t"}.get(ext)
-        frame = pd.read_csv(path, sep=sep, header=header,
+        encoding = _text_encoding(path)
+        # .tsv is tab separated and .csv comma or semicolon separated; for
+        # anything else (e.g. .txt) sniff the delimiter from the file.
+        sep = "\t" if ext == ".tsv" else (
+            _csv_delimiter(path, encoding) if ext == ".csv" else None)
+        # index_col=False: a delimiter at the end of every data row must not
+        # make pandas take the first column for row names, which would move
+        # every value one column to the left.
+        frame = pd.read_csv(path, sep=sep, header=header, index_col=False,
                             engine=None if sep else "python",
                             dtype=str, keep_default_na=False,
-                            skipinitialspace=True,
+                            skipinitialspace=True, encoding=encoding,
                             encoding_errors="replace")
     if not headers:
         frame.columns = [f"Column {i + 1}" for i in range(len(frame.columns))]
@@ -116,14 +120,53 @@ def read_table(path: str, headers: bool = True,
     # (truly empty cells); normalize everything to text.
     frame = frame.fillna("").astype(str)
     if ext not in SPREADSHEET_EXTENSIONS:
-        lines = _text_row_lines(path, sep, headers, len(frame))
+        lines = _text_row_lines(path, sep, headers, len(frame), encoding)
         if lines is not None:
             frame.attrs["source_lines"] = lines
     return frame
 
 
+def _missing_library(ext: str, exc: ImportError) -> ValueError:
+    return ValueError(
+        f"Reading {ext} files needs an extra library that is not "
+        f"installed ({exc}).\nSaving the sheet as .xlsx or .csv "
+        "and importing that will work.")
+
+
+def _text_encoding(path: str) -> str:
+    """How a delimited file is encoded: what its byte order mark says,
+    else UTF-8 when it reads as that, else Windows-1252, which is what
+    Excel writes for its plain "CSV" format on a Western Windows."""
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    with open(path, "rb") as handle:
+        chunk = handle.read(1 << 20)
+        if chunk.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+            return "utf-16"
+        if chunk.startswith(codecs.BOM_UTF8):
+            return "utf-8-sig"
+        try:
+            while chunk:
+                decoder.decode(chunk)
+                chunk = handle.read(1 << 20)
+            decoder.decode(b"", final=True)
+        except UnicodeDecodeError:
+            return "cp1252"
+    return "utf-8"
+
+
+def _csv_delimiter(path: str, encoding: str) -> str:
+    """Comma or semicolon. Excel writes "CSV" with semicolons where the
+    comma is the decimal mark, so a first row of ``A;12,5;45,2`` has as
+    many commas as semicolons."""
+    with open(path, encoding=encoding, errors="replace") as handle:
+        first = next((line for line in handle if line.strip()), "")
+    bare = re.sub(r'"[^"]*"', "", first)
+    semicolons = bare.count(";")
+    return ";" if semicolons and semicolons >= bare.count(",") else ","
+
+
 def _text_row_lines(path: str, sep: str | None, headers: bool,
-                    rows: int) -> list[int] | None:
+                    rows: int, encoding: str) -> list[int] | None:
     """The 1-based file line each data row of a delimited file starts on.
 
     read_csv drops blank lines and folds a quoted field that spans lines
@@ -132,7 +175,7 @@ def _text_row_lines(path: str, sep: str | None, headers: bool,
     unusual dialect); build_dataset then numbers rows by position.
     """
     try:
-        with open(path, encoding="utf-8-sig", errors="replace",
+        with open(path, encoding=encoding, errors="replace",
                   newline="") as handle:
             if sep is None:
                 sep = csv.Sniffer().sniff(handle.read(65536)).delimiter
@@ -154,10 +197,14 @@ def _text_row_lines(path: str, sep: str | None, headers: bool,
 
 def list_sheets(path: str) -> list[str]:
     """Worksheet names of a spreadsheet file ([] for text formats)."""
-    if Path(path).suffix.lower() not in SPREADSHEET_EXTENSIONS:
+    ext = Path(path).suffix.lower()
+    if ext not in SPREADSHEET_EXTENSIONS:
         return []
-    with pd.ExcelFile(path) as book:
-        return [str(name) for name in book.sheet_names]
+    try:
+        with pd.ExcelFile(path) as book:
+            return [str(name) for name in book.sheet_names]
+    except ImportError as exc:
+        raise _missing_library(ext, exc) from exc
 
 
 def headers_look_like_data(frame: pd.DataFrame) -> bool:
@@ -179,12 +226,16 @@ def headers_look_like_data(frame: pd.DataFrame) -> bool:
 
 def _match(columns: list[str], hints: tuple[str, ...]) -> str | None:
     """The column a coordinate header most likely names: an exact hint
-    ("lng"), then one starting with a hint ("Long."), then one containing
-    the whole word ("decimalLongitude"). Short hints never match inside
+    ("lng"), then one starting with a hint as a word of its own ("Lat_dd"),
+    then one starting with a hint ("Longdec", but "Latin name" too, hence
+    last of the two), then one containing the whole word
+    ("decimalLongitude"). Short hints never match inside
     other words - "x" and "y" sit in Taxon, Family and Locality, "lon" in
     Colony."""
     lowered = {c.lower().strip(): c for c in columns}
     rules = (lambda low, hint: low == hint,
+             lambda low, hint: (len(hint) > 1 and low.startswith(hint)
+                                and not low[len(hint)].isalpha()),
              lambda low, hint: len(hint) > 1 and low.startswith(hint),
              lambda low, hint: len(hint) > 4 and hint in low)
     for rule in rules:
@@ -395,6 +446,32 @@ def load_csv(path: str, mapping: ColumnMapping | None = None) -> PointDataset:
     return build_dataset(frame, mapping, source_path=path)
 
 
+def _parse_line(line: str, lat_first: bool) -> tuple[float, float, str]:
+    """One typed-in point: (lon, lat, label)."""
+    splits = [re.split(r"[,;\t]", line)]
+    if re.search(r"[;\t]", line):
+        # A semicolon or tab leaves the comma free to be the decimal mark
+        # ("45,5; -120,3"). When that does not read as two coordinates, the
+        # commas separate as well ("38, -100; Site A").
+        splits.insert(0, re.split(r"[;\t]", line))
+    error = CoordinateError(f"expected two coordinates, got {line!r}")
+    for fields in splits:
+        parts = [part.strip() for part in fields if part.strip()]
+        if len(parts) < 2:
+            continue
+        first, second = parts[:2]
+        try:
+            if lat_first:
+                lat, lon = parse_latitude(first), parse_longitude(second)
+            else:
+                lon, lat = parse_longitude(first), parse_latitude(second)
+        except CoordinateError as exc:
+            error = exc
+            continue
+        return lon, lat, ", ".join(parts[2:])
+    raise error
+
+
 def build_manual_dataset(legend: str, text: str,
                          order: str = "lat,lon") -> PointDataset:
     """Build a dataset from typed-in coordinate lines.
@@ -413,22 +490,8 @@ def build_manual_dataset(legend: str, text: str,
         line = raw.strip()
         if not line:
             continue
-        parts = [p.strip() for p in line.replace(";", ",")
-                 .replace("\t", ",").split(",")]
-        parts = [p for p in parts if p]
-        if len(parts) < 2:
-            skipped.append(f"line {number}: expected two coordinates, "
-                           f"got {line!r}")
-            continue
-        first, second = parts[0], parts[1]
-        label = ", ".join(parts[2:])
         try:
-            if lat_first:
-                lat = parse_latitude(first)
-                lon = parse_longitude(second)
-            else:
-                lon = parse_longitude(first)
-                lat = parse_latitude(second)
+            lon, lat, label = _parse_line(line, lat_first)
         except CoordinateError as exc:
             skipped.append(f"line {number}: {exc}")
             continue

@@ -292,6 +292,11 @@ def _r_config(config: dict) -> str:
     lines.append(f'LON_0 <- {_r(proj["lon_0"])}'
                  "  # central meridian, and how far either side is usable")
     lines.append(f'LON_HALFSPAN <- {_r(proj["lon_halfspan"])}')
+    cut = proj["cut"]
+    lines.append("CUT <- " + ("NULL" if cut is None else
+                              f'c({", ".join(_r(v) for v in cut)})')
+                 + "  # a regional map's seam (lon), or the cap opposite its "
+                   "centre (lon, lat, radius)")
     bounds = proj["bounds"]
     lines.append(f'PROJ_X <- c({_r(bounds[0])}, {_r(bounds[1])})'
                  "  # the world's x range, for wrapped copies")
@@ -422,7 +427,11 @@ def _r_config(config: dict) -> str:
         lines.append("LEGEND_ROWS <- character(0)  # every row is hidden")
     lines.append("")
     legend = config["legend"]
-    pairs = [(key, _r(value)) for key, value in legend.items()]
+    anchor = legend["anchor"]
+    pairs = [(key, _r(value)) for key, value in legend.items()
+             if key != "anchor"]
+    pairs.append(("anchor", "NULL" if anchor is None else
+                  f"c({_r(anchor[0])}, {_r(anchor[1])})"))
     lines.append(f"LEGEND <- list({_r_named(pairs, '  ')})")
     lines.append("")
     lines += _r_inset(config.get("inset"))
@@ -468,6 +477,8 @@ def _r_inset(inset: dict | None) -> list[str]:
              ("hemisphere", _r(inset["hemisphere"])),
              ("clip_cap", vector(inset["clip_cap"])),
              ("band", vector(inset["band"])),
+             ("cut", vector(inset["cut"])),
+             ("offsets", vector(inset["offsets"])),
              ("limits", vector(inset["limits"])),
              ("points", _r(inset["points"])),
              ("point_scale", _r(inset["point_scale"])),

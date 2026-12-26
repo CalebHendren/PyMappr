@@ -5,7 +5,8 @@ import time
 from pathlib import Path
 
 from pymappr import __version__
-from pymappr.files.projects import DatasetEntry, config_dir, safe_filename
+from pymappr.files.projects import (DatasetEntry, config_dir, safe_filename,
+                                    write_whole)
 
 __all__ = ["PRESET_EXTENSION", "presets_dir", "preset_path", "list_presets",
            "save_preset", "load_preset", "delete_preset",
@@ -70,7 +71,7 @@ def save_preset(path: str | Path, name: str, settings: dict) -> None:
     }
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(document), encoding="utf-8")
+    write_whole(path, json.dumps(document))
 
 
 def load_preset(path: str | Path) -> tuple[str, dict]:
