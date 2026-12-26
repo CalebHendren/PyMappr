@@ -456,6 +456,10 @@ jobs:
     needs: [build-windows, build-macos, build-ubuntu, build-arch, build-fedora]
     if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # Lets the signing step prove to Sigstore which workflow it runs in.
+      id-token: write
     steps:
       - uses: actions/checkout@v7
 
@@ -478,6 +482,33 @@ jobs:
             -o "release-assets/PyMappr-$v-source.zip" HEAD
           git archive --format=tar.gz --prefix="PyMappr-$v/" \
             -o "release-assets/PyMappr-$v-source.tar.gz" HEAD
+
+      - name: Write checksums
+        working-directory: release-assets
+        run: |
+          sums=$(sha256sum -- *)
+          printf '%s\n' "$sums" > SHA256SUMS
+          cat SHA256SUMS
+
+      # Signed with Sigstore: free, and with no private key to store or lose.
+      # The signature names this workflow, and is logged publicly. Signing the
+      # checksums as well covers the Windows and macOS files they list.
+      # Pinned to a commit, since it runs beside the release's write token.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+
+      - name: Sign the Linux packages and the checksums
+        working-directory: release-assets
+        run: |
+          shopt -s failglob
+          for file in *-linux-*.tar.gz *.deb *.rpm *.pkg.tar.zst SHA256SUMS; do
+            cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+          done
+          for file in *.sigstore.json; do
+            cosign verify-blob --bundle "$file" \
+              --certificate-identity-regexp "^https://github\.com/${{ github.repository }}/\.github/workflows/build-release\.yml@" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              "${file%.sigstore.json}"
+          done
 
       - name: Create or update release
         uses: softprops/action-gh-release@v3
