@@ -11,26 +11,27 @@ Changes apply to the map immediately via the *on_change* callback.
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import colorchooser, ttk
+from tkinter import ttk
 
 from pymappr.styling.styles import MARKERS, PointStyle
+from pymappr.ui import theme
 from pymappr.ui.control_panel import TYPING_PAUSE_MS
+from pymappr.ui.controls import ColorWell, ScrollArea, note
+from pymappr.ui.dialog import Dialog
 
 # Blank means "leave it as the styling rules worked it out", so a row that
 # was only renamed still follows a palette change.
 _UNSET = ""
 
 
-class LegendEditorDialog(tk.Toplevel):
+class LegendEditorDialog(Dialog):
     """*rows* is ``[(key, value, default PointStyle, depth), ...]`` and
     *overrides* is the dataset's ``legend_overrides`` dict, edited in
     place."""
 
     def __init__(self, master, rows: list, overrides: dict, on_change,
                  on_reorder=None):
-        super().__init__(master)
-        self.title("Legend rows")
-        self.transient(master)
+        super().__init__(master, "Customize Legend", resizable=(True, True))
         self.rows = list(rows)
         self.overrides = overrides
         self.on_change = on_change
@@ -41,49 +42,30 @@ class LegendEditorDialog(tk.Toplevel):
         self._widgets: dict[str, dict] = {}
         self._pending_redraw: str | None = None
 
-        outer = ttk.Frame(self, padding=10)
-        outer.pack(fill="both", expand=True)
+        note(self.body,
+             "Untick a row to leave it out of the legend; its points stay on "
+             "the map. A blank label uses the value from the data.",
+             pady=(0, theme.px(10)))
 
-        ttk.Label(
-            outer,
-            text="Untick a row to leave it out of the legend; its points "
-                 "stay on the map. A blank label uses the value from the "
-                 "data.",
-            wraplength=560, foreground="#666666").pack(anchor="w",
-                                                       pady=(0, 8))
-
-        header = ttk.Frame(outer)
-        header.pack(fill="x")
-        for column, text, width in ((0, "", 3), (1, "Row", 22),
-                                    (2, "Label", 18), (3, "Color", 6),
-                                    (4, "Symbol", 11), (5, "Size", 6),
-                                    (6, "Move", 6)):
-            ttk.Label(header, text=text, width=width,
-                      font=("TkDefaultFont", 9, "bold")).grid(
-                row=0, column=column, sticky="w", padx=4)
-
-        # Scrollable list of rows.
-        background = ttk.Style().lookup("TFrame", "background") or "white"
-        canvas = tk.Canvas(outer, height=min(34 * max(len(self.rows), 1), 420),
-                           highlightthickness=0, background=background)
-        scroll = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
-        body = ttk.Frame(canvas)
-        body.bind("<Configure>",
-                  lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=body, anchor="nw")
-        canvas.configure(yscrollcommand=scroll.set)
-        canvas.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
-
+        # The headings are the first row of the same grid as the rows, so
+        # they line up with them.
+        row_height = theme.px(31)
+        area = ScrollArea(self.body, width=theme.px(680),
+                          height=min(row_height * (len(self.rows) + 1),
+                                     theme.px(460)))
+        area.pack(fill="both", expand=True)
+        for column, text in enumerate(("", "Row", "Label", "Color", "Symbol",
+                                       "Size", "Move")):
+            ttk.Label(area.body, text=text, style="Secondary.TLabel").grid(
+                row=0, column=column, sticky="w", padx=theme.px(5))
+        area.body.columnconfigure(1, weight=1)
+        area.body.columnconfigure(2, weight=1)
         for index, (key, value, style, depth) in enumerate(self.rows):
-            self._build_row(body, index, key, value, style, depth)
+            self._build_row(area.body, index, key, value, style, depth)
 
-        buttons = ttk.Frame(self, padding=(10, 0, 10, 10))
-        buttons.pack(fill="x")
-        ttk.Button(buttons, text="Reset all rows",
-                   command=self._reset_all).pack(side="left")
-        ttk.Button(buttons, text="Close",
-                   command=self.destroy).pack(side="right")
+        self.buttons(default=("Done", self.destroy),
+                     others=(("Reset All Rows", self._reset_all),))
+        self.present()
         self.grab_set()
 
     # ----------------------------------------------------------- one row
@@ -96,31 +78,30 @@ class LegendEditorDialog(tk.Toplevel):
         ttk.Checkbutton(parent, variable=shown,
                         command=lambda k=key, v=shown: self._set(
                             k, "hidden", not v.get())).grid(
-            row=index, column=0, padx=4, pady=3)
+            row=index + 1, column=0, padx=theme.px(5), pady=theme.px(3))
 
         # Nested children sit under their parent, as they do in the legend.
         ttk.Label(parent, text=("      " * depth) + (value or "(blank)"),
-                  width=22).grid(row=index, column=1, sticky="w", padx=4)
+                  width=22).grid(row=index + 1, column=1, sticky="ew",
+                                 padx=theme.px(5))
 
         label = tk.StringVar(value=override.get("label") or _UNSET)
         entry = ttk.Entry(parent, textvariable=label, width=18)
-        entry.grid(row=index, column=2, padx=4, pady=3)
+        entry.grid(row=index + 1, column=2, sticky="ew", padx=theme.px(5))
         entry.bind("<KeyRelease>",
                    lambda _e, k=key, v=label: self._set(
                        k, "label", v.get().strip(), redraw=False))
 
-        color_button = tk.Button(
-            parent, width=4, relief="ridge",
-            bg=override.get("color") or style.color,
-            activebackground=override.get("color") or style.color,
-            command=lambda k=key: self._pick_color(k))
-        color_button.grid(row=index, column=3, padx=4, pady=3)
+        well = ColorWell(parent, override.get("color") or style.color,
+                         lambda chosen, k=key: self._set(k, "color", chosen),
+                         title="Color for This Row")
+        well.grid(row=index + 1, column=3, padx=theme.px(5))
 
         marker = tk.StringVar(value=override.get("marker") or style.marker)
         marker_box = ttk.Combobox(parent, textvariable=marker,
                                   values=list(MARKERS), state="readonly",
                                   width=10)
-        marker_box.grid(row=index, column=4, padx=4, pady=3)
+        marker_box.grid(row=index + 1, column=4, padx=theme.px(5))
         marker_box.bind("<<ComboboxSelected>>",
                         lambda _e, k=key, v=marker: self._set(k, "marker",
                                                               v.get()))
@@ -130,19 +111,19 @@ class LegendEditorDialog(tk.Toplevel):
                            textvariable=size,
                            command=lambda k=key, v=size: self._set_size(k,
                                                                         v))
-        spin.grid(row=index, column=5, padx=4, pady=3)
+        spin.grid(row=index + 1, column=5, padx=theme.px(5))
         spin.bind("<KeyRelease>",
                   lambda _e, k=key, v=size: self._set_size(k, v,
                                                            redraw=False))
 
         move = ttk.Frame(parent)
-        move.grid(row=index, column=6, padx=4)
-        ttk.Button(move, text="\N{UPWARDS ARROW}", width=2,
+        move.grid(row=index + 1, column=6, padx=theme.px(5))
+        ttk.Button(move, text="\N{UPWARDS ARROW}", width=2, style="Toolbutton",
                    command=lambda i=index: self._move(i, -1)).pack(side="left")
-        ttk.Button(move, text="\N{DOWNWARDS ARROW}", width=2,
+        ttk.Button(move, text="\N{DOWNWARDS ARROW}", width=2, style="Toolbutton",
                    command=lambda i=index: self._move(i, 1)).pack(side="left")
 
-        self._widgets[key] = {"color": color_button, "label": label,
+        self._widgets[key] = {"color": well, "label": label,
                               "marker": marker, "size": size, "shown": shown}
 
     # ------------------------------------------------------------ edits
@@ -178,15 +159,6 @@ class LegendEditorDialog(tk.Toplevel):
             return  # mid-edit; the spinbox reports on every keystroke
         if 1 <= size <= 1000:
             self._set(key, "size", size, redraw)
-
-    def _pick_color(self, key: str) -> None:
-        button = self._widgets[key]["color"]
-        _rgb, chosen = colorchooser.askcolor(color=button.cget("bg"),
-                                             parent=self,
-                                             title="Color for this row")
-        if chosen:
-            button.config(bg=chosen, activebackground=chosen)
-            self._set(key, "color", chosen)
 
     def _move(self, index: int, step: int) -> None:
         """Move a row up or down.

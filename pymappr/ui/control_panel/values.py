@@ -34,12 +34,12 @@ class ValuesMixin:
                 self.proj_lon0_var.set(f"{lon0:g}")
                 self.proj_lat0_var.set(f"{lat0:g}")
             state = "normal"
-            self.origin_hint.configure(foreground="#666666")
         else:
             state = "disabled"
-            self.origin_hint.configure(foreground="#999999")
         for spin in self.origin_spins:
             spin.configure(state=state)
+        self.origin_hint.state(["!disabled" if state == "normal"
+                                else "disabled"])
 
     def projection_origin(self) -> tuple[float | None, float | None]:
         """The (lon_0, lat_0) centre for the Globe or a Lambert projection,
@@ -97,11 +97,11 @@ class ValuesMixin:
         self._alpha_label.config(text=f"{float(alpha):.2g}")
 
     def _set_color(self, var: tk.StringVar, value: str) -> None:
-        """Set a colour variable and repaint its swatch button to match."""
+        """Set a colour variable and repaint its well to match."""
         var.set(value)
-        button = self._color_buttons.get(str(var))
-        if button is not None and value:
-            button.config(bg=value, activebackground=value)
+        well = self._color_buttons.get(str(var))
+        if well is not None and value:
+            well.color = value
 
     def compass_options(self) -> CompassOptions:
         return CompassOptions(
@@ -255,8 +255,7 @@ class ValuesMixin:
         self.open_value_var.set(chosen if chosen in values else "")
 
     def set_file_info(self, text: str) -> None:
-        color = "#666666" if text == "No data loaded" else "#333333"
-        self.file_label.config(text=text, foreground=color)
+        self.file_label.config(text=text)
 
     # ------------------------------------------------ ttk.Scale callbacks
 

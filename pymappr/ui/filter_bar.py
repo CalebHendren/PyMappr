@@ -10,6 +10,9 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from pymappr.ui import theme
+from pymappr.ui.controls import hide_when_idle
+
 STRIP_HEIGHT = 30
 
 
@@ -23,7 +26,7 @@ class FilterBar(ttk.Frame):
         self._column_keys: dict[str, str] = {}  # display label -> column key
         self._value_vars: dict[str, tk.BooleanVar] = {}
 
-        row = ttk.Frame(self, padding=(6, 2))
+        row = ttk.Frame(self, padding=(theme.px(12), theme.px(6)))
         row.pack(fill="x")
 
         ttk.Label(row, text="Filter by:").pack(side="left")
@@ -31,36 +34,36 @@ class FilterBar(ttk.Frame):
         self.column_box = ttk.Combobox(row, textvariable=self.column_var,
                                        state="disabled", values=["None"],
                                        width=14)
-        self.column_box.pack(side="left", padx=(4, 8))
+        self.column_box.pack(side="left", padx=theme.px(8))
         self.column_box.bind("<<ComboboxSelected>>",
                              lambda _e: self._on_column())
 
-        self.all_button = ttk.Button(row, text="All", width=5,
+        self.all_button = ttk.Button(row, text="All",
                                      state="disabled",
                                      command=lambda: self._set_all(True))
         self.all_button.pack(side="left")
-        self.none_button = ttk.Button(row, text="None", width=6,
+        self.none_button = ttk.Button(row, text="None",
                                       state="disabled",
                                       command=lambda: self._set_all(False))
-        self.none_button.pack(side="left", padx=(2, 8))
+        self.none_button.pack(side="left", padx=theme.px(6))
 
         # Value checkbuttons live in a horizontally scrollable strip so
         # datasets with many values (e.g. ~90 dog breeds) stay usable.
-        bg = ttk.Style().lookup("TFrame", "background") or "white"
-        self._canvas = tk.Canvas(row, height=STRIP_HEIGHT,
-                                 highlightthickness=0, background=bg)
+        strip_height = theme.px(STRIP_HEIGHT)
+        self._canvas = tk.Canvas(row, height=strip_height,
+                                 highlightthickness=0)
         self._canvas.pack(side="left", fill="x", expand=True)
         self._strip = ttk.Frame(self._canvas)
         self._canvas.create_window((0, 0), window=self._strip, anchor="w",
-                                   height=STRIP_HEIGHT)
+                                   height=strip_height)
         self._strip.bind(
             "<Configure>",
             lambda _e: self._canvas.configure(
                 scrollregion=self._canvas.bbox("all")))
         self._scroll = ttk.Scrollbar(self, orient="horizontal",
                                      command=self._canvas.xview)
-        self._canvas.configure(xscrollcommand=self._scroll.set)
-        self._scroll.pack(fill="x", padx=6)
+        self._canvas.configure(xscrollcommand=hide_when_idle(
+            self._scroll, fill="x", padx=theme.px(12)))
         self._bind_wheel_scroll()
 
     # ------------------------------------------------------------------ API
@@ -111,7 +114,7 @@ class FilterBar(ttk.Frame):
             check = ttk.Checkbutton(self._strip,
                                     text=value if value else "(blank)",
                                     variable=var, command=self.on_change)
-            check.pack(side="left", padx=(0, 6))
+            check.pack(side="left", padx=(0, theme.px(10)))
             self._bind_wheel(check)
             self._value_vars[value] = var
         self._canvas.xview_moveto(0)

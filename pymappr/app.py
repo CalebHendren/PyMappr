@@ -4,14 +4,12 @@ import threading
 import tkinter as tk
 import webbrowser
 from pathlib import Path
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
-import sv_ttk
 import matplotlib
 
 matplotlib.use("TkAgg")
 
-from matplotlib.backends.backend_tkagg import NavigationToolbar2Tk  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
 from pymappr import __version__, updates  # noqa: E402
@@ -25,9 +23,12 @@ from pymappr.handlers.presets import BUILT_IN_PRESET  # noqa: E402
 from pymappr.handlers.project_files import UNTITLED  # noqa: E402
 from pymappr.renderer import MapRenderer  # noqa: E402
 from pymappr.styling.decorations import InsetOptions  # noqa: E402
+from pymappr.ui import simpledialog, theme  # noqa: E402
 from pymappr.ui.control_panel import ControlPanel  # noqa: E402
 from pymappr.ui.filter_bar import FilterBar  # noqa: E402
 from pymappr.ui.map_canvas import DebouncedFigureCanvasTkAgg  # noqa: E402
+from pymappr.ui.menus import build_menus  # noqa: E402
+from pymappr.ui.toolbar import MapNavigation, Toolbar  # noqa: E402
 
 # Still reachable from here: the tests stub pymappr.app.messagebox and
 # pymappr.app.simpledialog, and scripts import the two constants.
@@ -59,9 +60,8 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
         self.active: int | None = None
         self.project_path: Path | None = None
         self.project_name: str = UNTITLED
+        self._asking_system = False
 
-        root.geometry("1280x800")
-        root.minsize(980, 640)
         icon = store.icon_path()
         if icon is not None:
             try:
@@ -69,39 +69,51 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
             except tk.TclError:
                 pass  # non-Windows platforms
 
-        self._build_menu()
-
-        self.panel = ControlPanel(root, self)
-        self.panel.pack(side="left", fill="y")
-
         map_frame = ttk.Frame(root)
-        map_frame.pack(side="right", fill="both", expand=True)
-
         figure = Figure(figsize=(9, 6.5), dpi=100, facecolor="white")
         self.canvas = DebouncedFigureCanvasTkAgg(figure, master=map_frame)
         self.renderer = MapRenderer(figure, store)
+        # Never shown: the window's own toolbar drives it.
+        self.toolbar = MapNavigation(self.canvas, map_frame)
 
-        toolbar_row = ttk.Frame(map_frame)
-        toolbar_row.pack(side="top", fill="x")
-        self.toolbar = NavigationToolbar2Tk(self.canvas, toolbar_row,
-                                            pack_toolbar=False)
-        self.toolbar.update()
-        # The zoom buttons are packed first so they keep their room; the
-        # toolbar, which stretches, gets whatever width is left.
-        self._add_zoom_buttons(toolbar_row)
-        self.toolbar.pack(side="left", fill="x", expand=True)
+        self._appearance_var = tk.StringVar(root, value=theme.appearance())
+        self._inspector_shown = tk.BooleanVar(root, value=True)
+        self._menus = build_menus(self)
 
-        self.status = ttk.Label(map_frame, text="Ready. Add a data file or "
+        self.toolbar_row = Toolbar(root, self, self.toolbar)
+        self.toolbar_row.pack(side="top", fill="x")
+        self.toolbar_row.inspector_item.set_checked(True)
+
+        # The inspector is packed first, so a narrow window takes its room
+        # from the map.
+        self.panel = ControlPanel(root, self)
+        self._panel_edge = ttk.Separator(root, orient="vertical")
+        self._pack_inspector()
+        map_frame.pack(side="left", fill="both", expand=True)
+        self._map_frame = map_frame
+
+        status_bar = ttk.Frame(map_frame, padding=(theme.px(12), theme.px(5)))
+        status_bar.pack(side="bottom", fill="x")
+        # Longitude and latitude under the pointer, kept in view by being
+        # packed first.
+        ttk.Label(status_bar, textvariable=self.toolbar.message,
+                  style="Secondary.TLabel").pack(side="right",
+                                                 padx=(theme.px(12), 0))
+        self.status = ttk.Label(status_bar, text="Ready. Add a data file or "
                                 "enter points manually to plot them, or "
                                 "explore the map layers.",
-                                anchor="w", padding=(6, 2))
-        self.status.pack(side="bottom", fill="x")
+                                anchor="w", style="Secondary.TLabel")
+        self.status.pack(side="left", fill="x", expand=True)
+        ttk.Separator(map_frame, orient="horizontal").pack(side="bottom",
+                                                           fill="x")
         # The legend warning currently on show, so a rebuild can withdraw it
         # without clobbering a status message from somewhere else.
         self._legend_warning = ""
 
         self.filter_bar = FilterBar(map_frame, self.on_filter)
         self.filter_bar.pack(side="bottom", fill="x")
+        ttk.Separator(map_frame, orient="horizontal").pack(side="bottom",
+                                                           fill="x")
         # The map is packed last, so it takes the room between the toolbar
         # and the bars below it rather than squeezing them.
         self.canvas.get_tk_widget().pack(side="top", fill="both", expand=True)
@@ -114,8 +126,11 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
         # Spinning the globe re-centres the projection; keep the panel's
         # centre controls in step with the drag.
         self.renderer.set_globe_rotate_callback(self.on_globe_rotated)
-        self._style_toolbar()
+        theme.dress(root)
+        self._size_window()
+        self._match_map_to_theme()
         self.canvas.draw()
+        self._follow_system_appearance()
 
         # Everything a project stores, in its pristine state: New project
         # restores this, and unsaved-changes checks compare against it.
@@ -138,97 +153,46 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
         # Once-a-day update check, off the UI thread and after startup.
         root.after(2000, self._auto_update_check)
 
-    # ----------------------------------------------------------------- menu
-
-    def _build_menu(self) -> None:
-        menubar = tk.Menu(self.root)
-        file_menu = tk.Menu(menubar, tearoff=0)
-        file_menu.add_command(label="New project", accelerator="Ctrl+N",
-                              command=self.on_new_project)
-        file_menu.add_command(label="Projects\N{HORIZONTAL ELLIPSIS}",
-                              accelerator="Ctrl+P",
-                              command=self.on_projects)
-        file_menu.add_separator()
-        file_menu.add_command(label="Save project", accelerator="Ctrl+S",
-                              command=self.on_save_project)
-        file_menu.add_command(label="Save project as"
-                              "\N{HORIZONTAL ELLIPSIS}",
-                              command=self.on_save_project_as)
-        file_menu.add_separator()
-        file_menu.add_command(label="Import project"
-                              "\N{HORIZONTAL ELLIPSIS}",
-                              command=self.on_import_project)
-        file_menu.add_command(label="Export project"
-                              "\N{HORIZONTAL ELLIPSIS}",
-                              command=self.on_export_project)
-        file_menu.add_command(label="Set projects folder"
-                              "\N{HORIZONTAL ELLIPSIS}",
-                              command=self.on_set_projects_folder)
-        file_menu.add_separator()
-        file_menu.add_command(label="Add data file\N{HORIZONTAL ELLIPSIS}",
-                              accelerator="Ctrl+O",
-                              command=self.on_add_file)
-        file_menu.add_command(label="Manual entry\N{HORIZONTAL ELLIPSIS}",
-                              accelerator="Ctrl+M",
-                              command=self.on_manual_entry)
-        file_menu.add_separator()
-        file_menu.add_command(label="Save map as\N{HORIZONTAL ELLIPSIS}",
-                              accelerator="Ctrl+E",
-                              command=self.on_save_image)
-        file_menu.add_command(label="Export map as code (Python/R)"
-                              "\N{HORIZONTAL ELLIPSIS}",
-                              command=self.on_export_code)
-        file_menu.add_separator()
-        file_menu.add_command(label="Exit", command=self.on_exit)
-        menubar.add_cascade(label="File", menu=file_menu)
-
-        view_menu = tk.Menu(menubar, tearoff=0)
-        self._theme_var = tk.StringVar(value=sv_ttk.get_theme())
-        view_menu.add_radiobutton(label="Light theme",
-                                  variable=self._theme_var, value="light",
-                                  command=self._apply_theme)
-        view_menu.add_radiobutton(label="Dark theme",
-                                  variable=self._theme_var, value="dark",
-                                  command=self._apply_theme)
-        menubar.add_cascade(label="View", menu=view_menu)
-
-        help_menu = tk.Menu(menubar, tearoff=0)
-        help_menu.add_command(label="About PyMappr", command=self._about)
-        help_menu.add_command(label="Check for updates"
-                              "\N{HORIZONTAL ELLIPSIS}",
-                              command=self.on_check_updates)
-        help_menu.add_separator()
-        help_menu.add_command(label="Support me on Ko-fi",
-                              command=self.on_open_kofi)
-        menubar.add_cascade(label="Help", menu=help_menu)
-        self.root.config(menu=menubar)
-        self.root.bind("<Control-n>", lambda _e: self.on_new_project())
-        self.root.bind("<Control-p>", lambda _e: self.on_projects())
-        self.root.bind("<Control-s>", lambda _e: self.on_save_project())
-        self.root.bind("<Control-o>", lambda _e: self.on_add_file())
-        self.root.bind("<Control-m>", lambda _e: self.on_manual_entry())
-        self.root.bind("<Control-e>", lambda _e: self.on_save_image())
-        for seq in ("<Control-plus>", "<Control-equal>", "<Control-KP_Add>"):
-            self.root.bind(seq, lambda _e: self.zoom_step(1.3))
-        for seq in ("<Control-minus>", "<Control-KP_Subtract>"):
-            self.root.bind(seq, lambda _e: self.zoom_step(1 / 1.3))
+    # --------------------------------------------------------------- window
 
     def _set_title(self) -> None:
-        self.root.title(f"PyMappr \N{EN DASH} {self.project_name}")
+        # A Mac window is named after its document alone; the menu bar
+        # already names the app.
+        self.root.title(self.project_name if theme.is_aqua(self.root)
+                        else f"PyMappr \N{EN DASH} {self.project_name}")
+
+    def _size_window(self) -> None:
+        """The first size and the smallest: big enough for the toolbar,
+        small enough for the screen."""
+        root = self.root
+        root.update_idletasks()
+        wide, high = root.winfo_screenwidth(), root.winfo_screenheight()
+        least = min(max(theme.px(980), self.toolbar_row.winfo_reqwidth()),
+                    wide)
+        root.minsize(least, min(theme.px(640), high))
+        root.geometry(f"{min(max(theme.px(1280), least), wide)}"
+                      f"x{min(theme.px(800), high)}")
+
+    def _pack_inspector(self) -> None:
+        before = ({"before": self._map_frame}
+                  if hasattr(self, "_map_frame") else {})
+        self.panel.pack(side="right", fill="y", **before)
+        self._panel_edge.pack(side="right", fill="y", **before)
+
+    def toggle_inspector(self) -> None:
+        """Show or hide the panel of settings, giving its room to the
+        map (toolbar, View menu)."""
+        shown = not self._inspector_shown.get()
+        self._inspector_shown.set(shown)
+        if shown:
+            self._pack_inspector()
+        else:
+            self.panel.pack_forget()
+            self._panel_edge.pack_forget()
+        self.toolbar_row.inspector_item.set_checked(shown)
+        self._menus.set_inspector_shown(shown)
 
     # ----------------------------------------------------------------- zoom
-
-    def _add_zoom_buttons(self, parent) -> None:
-        """Big, obvious zoom buttons at the right end of the toolbar row.
-
-        Packed from the right, so the rightmost widget comes first."""
-        ttk.Button(parent, text="\N{HEAVY PLUS SIGN} Zoom in",
-                   command=lambda: self.zoom_step(1.5)).pack(side="right",
-                                                             padx=(2, 4))
-        ttk.Button(parent, text="\N{HEAVY MINUS SIGN} Zoom out",
-                   command=lambda: self.zoom_step(1 / 1.5)).pack(side="right")
-        ttk.Separator(parent, orient="vertical").pack(
-            side="right", fill="y", padx=6, pady=2)
 
     def zoom_step(self, factor: float) -> None:
         """Zoom about the view center (buttons, Ctrl+= / Ctrl+-)."""
@@ -240,36 +204,65 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
         factor = 1.25 if event.button == "up" else 1 / 1.25
         self.renderer.zoom_interactive(factor, (event.x, event.y))
 
-    def _apply_theme(self) -> None:
-        theme = self._theme_var.get()
-        sv_ttk.set_theme(theme)
-        settings = projects.load_settings()
-        settings["theme"] = theme
-        projects.save_settings(settings)
-        # Update non-ttk widgets that don't respond to theme changes.
-        self.panel.update_theme()
-        self._style_toolbar()
+    # ----------------------------------------------------------- appearance
 
-    def _style_toolbar(self) -> None:
-        """Re-colour the matplotlib toolbar and canvas to match the theme."""
-        style = ttk.Style()
-        bg = style.lookup("TFrame", "background") or "white"
-        fg = style.lookup("TLabel", "foreground") or "black"
+    def _apply_theme(self) -> None:
+        """Show the appearance picked in the View menu, and remember it."""
+        appearance = self._appearance_var.get()
+        settings = projects.load_settings()
+        settings["theme"] = appearance
+        projects.save_settings(settings)
+        self._show_appearance(appearance)
+
+    def _show_appearance(self, appearance: str) -> None:
+        theme.apply(self.root, appearance)
+        self._match_map_to_theme()
+
+    def _match_map_to_theme(self) -> None:
         # Portrait side bars use the UI background so the map sits on a mat.
-        self.renderer.set_mat_color(bg)
-        self.toolbar.configure(background=bg)
-        for child in self.toolbar.winfo_children():
-            try:
-                child.configure(background=bg, foreground=fg)
-            except tk.TclError:
-                try:
-                    child.configure(background=bg)
-                except tk.TclError:
-                    pass
-        # Re-render toolbar icons so matplotlib picks up the new
-        # background colour and recolours icons for contrast.
-        self.toolbar._rescale()
-        self.canvas.get_tk_widget().configure(background=bg)
+        self.renderer.set_mat_color(theme.colors().mat)
+        self.canvas.draw_idle()
+
+    def _follow_system_appearance(self) -> None:
+        """Keep up when the system switches between light and dark while
+        the app is open. macOS says so; elsewhere, look whenever the app
+        comes back to the front."""
+        if theme.is_aqua(self.root):
+            self.root.bind("<<AppearanceChanged>>",
+                           lambda _e: self._check_system_appearance(),
+                           add="+")
+        else:
+            self.root.bind("<FocusIn>", self._on_focus, add="+")
+
+    def _on_focus(self, event) -> None:
+        if event.widget is self.root:
+            self._check_system_appearance()
+
+    def _check_system_appearance(self) -> None:
+        if self._appearance_var.get() != "auto" or self._asking_system:
+            return
+        self._asking_system = True
+
+        def ask() -> None:
+            # Asking runs a program on macOS and Linux: not on the UI
+            # thread. The answer is picked up by polling, since Tk may
+            # only be called from its own thread.
+            answer.append(theme.system_is_dark())
+
+        def collect() -> None:
+            if not answer:
+                self.root.after(50, collect)
+                return
+            self._asking_system = False
+            dark = theme.current_mode() == "dark"
+            if self._appearance_var.get() == "auto" and answer[0] != dark:
+                self._show_appearance("auto")
+
+        answer: list[bool] = []
+        threading.Thread(target=ask, daemon=True).start()
+        self.root.after(50, collect)
+
+    # ---------------------------------------------------------------- about
 
     def _about(self) -> None:
         messagebox.showinfo(
@@ -341,16 +334,17 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
         self.root.config(cursor="watch" if on else "")
         self.root.update_idletasks()
 
+def saved_appearance(settings: dict) -> str:
+    """The stored appearance; following the system until one is picked."""
+    stored = settings.get("theme")
+    return stored if stored in theme.APPEARANCES else "auto"
 
 
 def main() -> int:
     store = LayerStore()
     error = store.check_data()
     root = tk.Tk()
-    theme = projects.load_settings().get("theme", "light")
-    if theme not in ("light", "dark"):
-        theme = "light"
-    sv_ttk.set_theme(theme)
+    theme.apply(root, saved_appearance(projects.load_settings()))
     if error:
         root.withdraw()
         messagebox.showerror("PyMappr - missing map data", error)

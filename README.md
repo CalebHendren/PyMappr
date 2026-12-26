@@ -58,7 +58,7 @@ python -m pymappr
 - Palettes: the default, a colourblind-safe one (Okabe-Ito), and black &
   white with a settable point outline for outlined markers.
 - Legend position, columns, marker scale and spacing, with bold, italic or
-  underline for the labels and title. Customize legend renames, hides,
+  underline for the labels and title. **Customize Legend…** renames, hides,
   reorders and restyles individual rows.
 - Presets save every setting except your data and zoom, to apply to any
   other project in one click. The built-in Standard preset sets up a
@@ -81,7 +81,7 @@ python -m pymappr
   covers. As a close-up it shows an area too small to see on the map
   (Hawaii on a world map, say), and the box goes on the map instead. Pick
   the inset's projection (a globe turned to face the map is one choice),
-  its layers and whether it shows your points. **Use current view** sets a
+  its layers and whether it shows your points. **Use Current View** sets a
   close-up's area: zoom in on it, click, and zoom back out.
 - Landscape or portrait framing. The New Zealand, Madagascar and Florida
   maps in the [gallery](#gallery) are portrait.
@@ -102,9 +102,17 @@ renders, are in [`docs/images/`](docs/images).
 - Projects (`.pymappr` files) save your datasets and settings, with
   autosave/restore, and export/import for sharing.
 
+### Light and dark
+
+PyMappr follows your system's appearance. **View > Appearance** holds it to
+light or dark instead. The map itself looks the same in both, and so does
+every file you save.
+
+![The main window in the dark appearance](docs/images/app_dark.png)
+
 ## Publication-ready figures
 
-1. **Data tab > Combine columns...** joins Genus and Species into one name
+1. **Data tab > Combine Columns…** joins Genus and Species into one name
    column and groups by it, so each legend line reads *Eleusis chapadensis*.
    The source file is left as it is.
 2. **Data tab > Presets**, choose **Standard** and
@@ -115,13 +123,13 @@ renders, are in [`docs/images/`](docs/images).
    as open symbols when a Type status column names them, and export at
    600 DPI and 17 cm wide. Datasets with no Color by are colored by the
    parent name column, and a legend order you set by hand is kept. Rows you
-   restyled with Customize legend keep their styling. Adjust anything
-   else, then **Save current as...** to keep it as your own preset.
-3. **File > Save map as...** and pick TIFF or PDF. A 600-DPI black & white
+   restyled with Customize Legend keep their styling. Adjust anything
+   else, then **Save Current As…** to keep it as your own preset.
+3. **File > Save Map As…** and pick TIFF or PDF. A 600-DPI black & white
    TIFF comes out greyscale and LZW-compressed, well under the 2 MB at which
    Zootaxa asks for JPEG instead.
 
-![The app after Combine columns and the Standard preset](docs/images/app_publication.png)
+![The app after Combine Columns and the Standard preset](docs/images/app_publication.png)
 
 ![Beetle localities with the Standard preset: black and white markers and one italic "Genus species" per legend line](docs/images/publication_style.png)
 
@@ -183,10 +191,10 @@ confirm the mapping on import.
 | Eleusis     | chapadensis   | -68.4349    | -12.3541    |
 | Xanthopygus | orinocensis   | 67°33'37"W  | 10°18'29"N  |
 
-With Genus and Species in separate columns like this, **Combine columns...**
+With Genus and Species in separate columns like this, **Combine Columns…**
 on the Data tab puts both on one legend line without editing the file:
 
-![Combine columns dialog joining Genus and Species](docs/images/combine_columns.png)
+![Combine Columns dialog joining Genus and Species](docs/images/combine_columns.png)
 
 [`sample_data/`](sample_data) has sample datasets for beetles, hornbills,
 seabirds, and orchids.
@@ -230,8 +238,12 @@ Project layout:
 - `pymappr/updates.py` - daily update check against the GitHub releases API
 - `pymappr/app.py` - the main window, put together from the handler mixins in
   `pymappr/handlers/` (project files, state, datasets, presets, map settings)
-- `pymappr/ui/` - Tkinter dialogs, and `ui/control_panel/` for the tabbed
-  control panel (one module per tab, plus its tables and widget builders)
+- `pymappr/ui/` - the Tkinter interface: the toolbar, the menus, the dialogs
+  (all built on `dialog.py`) and the shared controls (`controls.py`)
+- `pymappr/ui/control_panel/` - the inspector beside the map (one module per
+  tab, plus its tables and widget builders)
+- `pymappr/ui/theme/` - the light and dark appearances: macOS's own widgets
+  on a Mac, and a ttk theme drawn to match them on Windows and Linux
 - `scripts/fetch_data.py` - downloads and prepares the bundled map data
 - `packaging/` - PyInstaller spec, Inno Setup script, Linux/Fedora/Arch packaging
 

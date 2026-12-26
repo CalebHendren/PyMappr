@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from pymappr.ui import theme
+
 __all__ = ["Tooltip"]
 
 _DELAY_MS = 500
@@ -43,10 +45,24 @@ class Tooltip:
         y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
         window = tk.Toplevel(self.widget)
         window.wm_overrideredirect(True)
-        window.wm_geometry(f"+{x}+{y}")
-        tk.Label(window, text=self.text, background="#ffffe0",
-                 foreground="#000000", relief="solid", borderwidth=1,
-                 padx=4, pady=1).pack()
+        if theme.is_aqua(window):
+            try:
+                # Without this the tip takes the focus from the app.
+                window.tk.call("::tk::unsupported::MacWindowStyle", "style",
+                               window, "help", "noActivates")
+            except tk.TclError:
+                pass
+        colors = theme.colors()
+        window.configure(background=colors.separator)
+        tk.Label(window, text=self.text, background=colors.card,
+                 foreground=colors.text, font="TkTooltipFont", borderwidth=0,
+                 padx=theme.px(6), pady=theme.px(3)).pack(padx=1, pady=1)
+        # Kept inside the app's window, and so on the screen it is on.
+        window.update_idletasks()
+        app = self.widget.winfo_toplevel()
+        x = min(x, app.winfo_rootx() + app.winfo_width()
+                - window.winfo_reqwidth() - 4)
+        window.wm_geometry(f"+{max(x, app.winfo_rootx())}+{y}")
         self._window = window
 
     def _hide(self, _event=None) -> None:

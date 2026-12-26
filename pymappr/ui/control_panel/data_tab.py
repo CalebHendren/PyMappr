@@ -9,8 +9,10 @@ from tkinter import ttk
 from pymappr.styling.legend import LegendOptions
 from pymappr.styling.styles import (DEFAULT_PALETTE_NAME, PALETTES,
                                     POINT_EDGE_COLOR, POINT_EDGE_WIDTH)
-from pymappr.ui.control_panel.tables import (LEGEND_ROWS, PANEL_WIDTH,
-                                             _style_fields, name_for)
+from pymappr.ui import theme
+from pymappr.ui.control_panel.tables import (LEGEND_ROWS, _style_fields,
+                                             name_for)
+from pymappr.ui.controls import form_row, hide_when_idle
 
 
 class DataTabMixin:
@@ -24,15 +26,10 @@ class DataTabMixin:
         self.preset_box = ttk.Combobox(sec, textvariable=self.preset_var,
                                        state="readonly")
         self.preset_box.pack(fill="x", pady=2)
-        row = ttk.Frame(sec)
-        row.pack(fill="x", pady=2)
-        ttk.Button(row, text="Apply", command=self.app.on_apply_preset).pack(
-            side="left", fill="x", expand=True)
-        ttk.Button(row, text="Save current as\N{HORIZONTAL ELLIPSIS}",
-                   command=self.app.on_save_preset).pack(
-            side="left", fill="x", expand=True, padx=(4, 0))
-        ttk.Button(row, text="Delete", command=self.app.on_delete_preset).pack(
-            side="left", fill="x", expand=True, padx=(4, 0))
+        self._buttons(sec, ("Apply", self.app.on_apply_preset),
+                      ("Save Current As\N{HORIZONTAL ELLIPSIS}",
+                       self.app.on_save_preset),
+                      ("Delete", self.app.on_delete_preset))
 
     def set_preset_names(self, names: list[str],
                          selected: str | None = None) -> None:
@@ -42,53 +39,37 @@ class DataTabMixin:
 
     def _build_data_section(self, tab) -> None:
         sec = self._section(tab, "Datasets")
-        row = ttk.Frame(sec)
-        row.pack(fill="x", pady=2)
-        ttk.Button(row, text="Add data file\N{HORIZONTAL ELLIPSIS}",
-                   command=self.app.on_add_file).pack(
-            side="left", fill="x", expand=True)
-        ttk.Button(row, text="Manual entry\N{HORIZONTAL ELLIPSIS}",
-                   command=self.app.on_manual_entry).pack(
-            side="left", fill="x", expand=True, padx=(4, 0))
+        self._buttons(sec, ("Add Data File\N{HORIZONTAL ELLIPSIS}",
+                            self.app.on_add_file),
+                      ("Enter Points\N{HORIZONTAL ELLIPSIS}",
+                       self.app.on_manual_entry))
 
         list_frame = ttk.Frame(sec)
-        list_frame.pack(fill="x", pady=2)
-        style = ttk.Style()
-        lb_bg = style.lookup("TFrame", "background") or "white"
-        lb_fg = style.lookup("TLabel", "foreground") or "black"
-        lb_sel = style.lookup("TButton", "background", ["active"]) or "#005fb8"
+        list_frame.pack(fill="x", pady=theme.px(3))
         self.dataset_list = tk.Listbox(
-            list_frame, height=5, exportselection=False,
-            activestyle="dotbox", relief="flat", borderwidth=1,
-            background=lb_bg, foreground=lb_fg,
-            selectbackground=lb_sel, selectforeground="white",
-            highlightthickness=0)
+            list_frame, height=5, exportselection=False, activestyle="none")
         scroll = ttk.Scrollbar(list_frame, orient="vertical",
                                command=self.dataset_list.yview)
-        self.dataset_list.configure(yscrollcommand=scroll.set)
         self.dataset_list.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
+        self.dataset_list.configure(yscrollcommand=hide_when_idle(
+            scroll, side="right", fill="y", before=self.dataset_list))
         self.dataset_list.bind(
             "<<ListboxSelect>>",
             lambda _e: self.app.on_select_dataset(self.selected_dataset()))
 
-        row = ttk.Frame(sec)
-        row.pack(fill="x", pady=2)
-        ttk.Button(row, text="Edit\N{HORIZONTAL ELLIPSIS}",
-                   command=self.app.on_edit_dataset).pack(
-            side="left", fill="x", expand=True)
-        ttk.Button(row, text="Remove",
-                   command=self.app.on_remove_dataset).pack(
-            side="left", fill="x", expand=True, padx=(4, 0))
+        self._buttons(sec, ("Edit\N{HORIZONTAL ELLIPSIS}",
+                            self.app.on_edit_dataset),
+                      ("Remove", self.app.on_remove_dataset))
+        # Joins e.g. Genus + Species into one "Genus Species" column, so a
+        # legend row can carry the full name.
+        self._buttons(sec, ("Combine Columns\N{HORIZONTAL ELLIPSIS}",
+                            self.app.on_combine_columns))
 
         self.dataset_visible_var = tk.BooleanVar(value=True)
         self._check(sec, "Show this dataset on the map",
                     self.dataset_visible_var, self.app.on_dataset_visible)
 
-        self.file_label = ttk.Label(sec, text="No data loaded",
-                                    wraplength=PANEL_WIDTH - 60,
-                                    foreground="#666666")
-        self.file_label.pack(anchor="w", pady=(0, 4))
+        self.file_label = self._note(sec, "No data loaded")
 
         sec = self._section(tab, "Styling (selected dataset)")
         self.group_by_var = tk.StringVar(value="None")
@@ -112,8 +93,11 @@ class DataTabMixin:
         self.symbol_by_box = self._combo_row(
             sec, "Symbol by:", self.symbol_by_var, ["None"],
             self.app.on_style_scheme, width=18)
-        ttk.Label(sec, text="(Symbol by = compact color/symbol legend)",
-                  foreground="#666666").pack(anchor="w")
+        self._note(sec, "Symbol by gives a compact color and symbol legend.")
+
+        self.vary_symbols_var = tk.BooleanVar(value=False)
+        self._check(sec, "Vary symbols per group", self.vary_symbols_var,
+                    self.app.on_style_scheme)
 
         # Open symbols: rows holding a chosen value (Type status = Holotype)
         # draw as the outline of their group's symbol - the usual way to
@@ -124,18 +108,12 @@ class DataTabMixin:
             self.app.on_open_by, width=18)
         self.open_value_var = tk.StringVar(value="")
         self.open_value_box = self._combo_row(
-            sec, "where it is:", self.open_value_var, [],
+            self._shown_while(sec, self.open_by_var,
+                              lambda column: column != "None"),
+            "where it is:", self.open_value_var, [],
             self.app.on_open_symbols, width=18)
-        # Joins e.g. Genus + Species into one "Genus Species" column, so a
-        # legend row can carry the full name.
-        ttk.Button(sec, text="Combine columns\N{HORIZONTAL ELLIPSIS}",
-                   command=self.app.on_combine_columns).pack(fill="x",
-                                                             pady=(4, 0))
-
-        self.vary_symbols_var = tk.BooleanVar(value=False)
-        self._check(sec, "Vary symbols per group", self.vary_symbols_var,
-                    self.app.on_style_scheme)
-
+        # These three are the map's, not one dataset's.
+        sec = self._section(tab, "Points (all datasets)")
         # The palette new groups are coloured from. Changing it re-styles
         # every dataset, but leaves colours pinned per legend row alone.
         self.palette_var = tk.StringVar(value=DEFAULT_PALETTE_NAME)
@@ -145,15 +123,13 @@ class DataTabMixin:
         # Outline around filled markers: white by default, black for the
         # white-and-black-dot look of a printed figure.
         self.point_edge_color_var = tk.StringVar(value=POINT_EDGE_COLOR)
-        self._color_row(sec, "Point outline:", self.point_edge_color_var,
+        self._color_row(sec, "Outline:", self.point_edge_color_var,
                         self.app.on_point_edge)
         self.point_edge_width_var = tk.StringVar(value=f"{POINT_EDGE_WIDTH:g}")
         self._spin_row(sec, "Outline width:", self.point_edge_width_var,
                        0.0, 3.0, 0.1, self.app.on_point_edge)
 
-        row = ttk.Frame(sec)
-        row.pack(fill="x", pady=(6, 0))
-        ttk.Label(row, text="Point opacity:").pack(side="left")
+        row = form_row(sec, "Opacity:")
         self._alpha_label = ttk.Label(row, text="1.0")
         self._alpha_label.pack(side="right")
         self.point_alpha_var = tk.DoubleVar(value=1.0)
@@ -170,7 +146,8 @@ class DataTabMixin:
             for field, kind, label, extra in rows:
                 self._legend_control(sec, field, kind, label, extra,
                                      defaults)
-        self._build_legend_placement_group(tab)
+            if expanded is None:
+                self._build_legend_actions(sec)
 
     def _legend_control(self, sec, field, kind, label, extra,
                         defaults: LegendOptions) -> None:
@@ -178,18 +155,16 @@ class DataTabMixin:
         command = (self.app.on_legend_position if field == "location"
                    else self.app.on_legend_options)
         if kind == "note":
-            ttk.Label(sec, text=label, wraplength=PANEL_WIDTH - 70,
-                      foreground="#666666").pack(anchor="w")
+            self._note(sec, label)
             return
         if kind == "style":
-            row = ttk.Frame(sec)
-            row.pack(fill="x", pady=(2, 0))
-            ttk.Label(row, text=label).pack(side="left")
-            for name, text in _style_fields(field):
+            row = form_row(sec, label)
+            for name, text in reversed(_style_fields(field)):
                 var = tk.BooleanVar(value=getattr(defaults, name))
-                ttk.Checkbutton(row, text=text, variable=var, width=3,
-                                command=command).pack(side="left",
-                                                      padx=(4, 0))
+                ttk.Checkbutton(row, text=text, variable=var, width=2,
+                                style=f"{text}.Toolbutton",
+                                command=command).pack(
+                    side="right", padx=(theme.px(4), 0))
                 self.legend_vars[name] = var
             return
         default = getattr(defaults, field)
@@ -214,16 +189,11 @@ class DataTabMixin:
             self._color_row(sec, label, var, command)
         self.legend_vars[field] = var
 
-    def _build_legend_placement_group(self, tab) -> None:
-        sec = self._section(tab, "Placement")
+    def _build_legend_actions(self, sec) -> None:
         self.legend_drag_var = tk.BooleanVar(value=False)
         self._check(sec, "Allow dragging the legend",
                     self.legend_drag_var, self.app.on_legend_drag_toggle)
-        ttk.Label(
-            sec, text="Drag the legend anywhere (no limits); right-click it "
-            "to snap back to the position above.",
-            wraplength=PANEL_WIDTH - 60,
-            foreground="#666666").pack(anchor="w")
-
-        ttk.Button(sec, text="Customize legend\N{HORIZONTAL ELLIPSIS}",
-                   command=self.app.on_edit_styles).pack(fill="x", pady=2)
+        self._note(sec, "Drag it anywhere; right-click it to snap back to "
+                        "the position above.")
+        self._buttons(sec, ("Customize Legend\N{HORIZONTAL ELLIPSIS}",
+                            self.app.on_edit_styles))

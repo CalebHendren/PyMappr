@@ -19,11 +19,10 @@ sys.path.insert(0, str(REPO_ROOT))
 
 import tkinter as tk  # noqa: E402
 
-import sv_ttk  # noqa: E402
-
 from pymappr.app import BUILT_IN_PRESET, PyMapprApp  # noqa: E402
 from pymappr.files.data_loader import load_csv  # noqa: E402
 from pymappr.geo.layers import LayerStore  # noqa: E402
+from pymappr.ui import theme  # noqa: E402
 
 OUT_DIR = REPO_ROOT / "docs" / "images"
 
@@ -39,18 +38,18 @@ SOUTH_AMERICA = (-100, -28, -58, 14)
 
 
 def new_root(geometry: str) -> tk.Tk:
-    """A Tk root in the app's light theme, as ``pymappr.app.main`` sets up."""
+    """A Tk root in the light appearance, whatever the system's is."""
     root = tk.Tk()
     root.geometry(geometry)
     # Kept above other windows, since the screenshots grab the screen and
     # Windows may not raise a new window over the one that has focus.
     root.attributes("-topmost", True)
-    sv_ttk.set_theme("light")
+    theme.apply(root, "light")
     return root
 
 
 def load_sample(app: PyMapprApp, name: str, group_by: str | None = None) -> None:
-    """Load a bundled CSV exactly as the Add data file flow would."""
+    """Load a bundled CSV exactly as the Add Data File flow would."""
     from pymappr.files.projects import DatasetEntry
 
     dataset = load_csv(str(REPO_ROOT / "sample_data" / name))
@@ -131,6 +130,10 @@ def shot_main_and_layers(store: LayerStore) -> None:
     set_legend_location(app, "lower left")
     app.canvas.draw()
     grab_window(root, OUT_DIR / "app_points.png")
+    #    The same in the dark appearance.
+    theme.apply(root, "dark")
+    grab_window(root, OUT_DIR / "app_dark.png")
+    theme.apply(root, "light")
 
     # 2. The Layers tab with the physical layers on a world view.
     show_grid(app, "Off")
@@ -158,7 +161,7 @@ def shot_main_and_layers(store: LayerStore) -> None:
 
 def shot_publication(store: LayerStore) -> None:
     """Beetle Genus and Species joined into one legend line, then the
-    built-in preset applied from the Data tab: the Combine columns dialog,
+    built-in preset applied from the Data tab: the Combine Columns dialog,
     then the map it gives."""
     root = new_root("1500x950+0+0")
     app = PyMapprApp(root, store, restore_session=False)

@@ -1,5 +1,5 @@
 """The Map tab: view and projection, the compass and scale bar, the
-inset map, the graticule and export."""
+inset map and the grid."""
 
 from __future__ import annotations
 
@@ -7,18 +7,25 @@ import tkinter as tk
 from tkinter import ttk
 
 from pymappr.geo.layers import CONTINENT_EXTENTS
-from pymappr.geo.projections import PROJECTIONS
+from pymappr.geo.projections import PROJECTIONS, has_custom_origin
 from pymappr.styling.decorations import CORNERS, InsetOptions
+from pymappr.ui import theme
 from pymappr.ui.control_panel.tables import (COMPASS_STYLE_LABELS,
                                              GRATICULE_CHOICES,
                                              INSET_OCEAN_LABELS,
                                              INSET_PROJECTION_LABELS,
                                              INSET_REGION_LABELS,
-                                             ORIENTATION_LABELS, PANEL_WIDTH,
+                                             ORIENTATION_LABELS,
                                              SCALE_LENGTH_LABELS,
                                              SCALE_STYLE_LABELS,
                                              SCALE_UNIT_LABELS, name_for)
+from pymappr.ui.controls import form_row
 from pymappr.ui.save_image import AS_ON_SCREEN
+
+
+def _shows(region: str):
+    """Whether the inset's Shows box, by its display name, is on *region*."""
+    return lambda name: INSET_REGION_LABELS.get(name) == region
 
 
 class MapTabMixin:
@@ -42,19 +49,17 @@ class MapTabMixin:
                         PROJECTIONS, self.app.on_projection, width=16)
 
         # Map centre for the Globe and point of natural origin for the
-        # Lambert projections: enabled only while one of those is selected.
+        # Lambert projections: there only while one of those is selected.
         self.proj_lon0_var = tk.StringVar(value="")
         self.proj_lat0_var = tk.StringVar(value="")
-        self.origin_frame = ttk.Frame(sec)
-        self.origin_frame.pack(fill="x", pady=(2, 0))
+        self.origin_frame = self._shown_while(sec, self.projection_var,
+                                              has_custom_origin)
         self.origin_spins: list[ttk.Spinbox] = []
         for label, var, lo, hi in (("Center lon:", self.proj_lon0_var,
                                     -180, 180),
                                    ("Center lat:", self.proj_lat0_var,
                                     -90, 90)):
-            row = ttk.Frame(self.origin_frame)
-            row.pack(fill="x", pady=1)
-            ttk.Label(row, text=label).pack(side="left")
+            row = form_row(self.origin_frame, label)
             spin = ttk.Spinbox(row, from_=lo, to=hi, increment=5, width=8,
                                textvariable=var,
                                command=self.app.on_projection_origin)
@@ -62,14 +67,12 @@ class MapTabMixin:
             spin.bind("<Return>", lambda _e: self.app.on_projection_origin())
             spin.bind("<FocusOut>", lambda _e: self.app.on_projection_origin())
             self.origin_spins.append(spin)
-        self.origin_hint = ttk.Label(
-            self.origin_frame,
-            text="Map centre (Globe and Lambert projections).",
-            wraplength=PANEL_WIDTH - 60, foreground="#666666")
-        self.origin_hint.pack(anchor="w")
+        self.origin_hint = self._note(
+            self.origin_frame, "The point the map is centered on.")
         self.update_projection_origin(self.projection_var.get(), reset=True)
 
-        ttk.Label(sec, text="Basemap:").pack(anchor="w", pady=(4, 0))
+        ttk.Label(sec, text="Basemap:").pack(anchor="w",
+                                               pady=(theme.px(6), 0))
         self.basemap_var = tk.StringVar(value="simple")
         for value, text in (("simple", "Simple (white with borders)"),
                             ("relief", "Relief"),
@@ -87,6 +90,7 @@ class MapTabMixin:
         self.compass_var = tk.BooleanVar(value=False)
         self._check(sec, "Show compass (north arrow)", self.compass_var,
                     self.app.on_compass)
+        sec = self._shown_while(sec, self.compass_var)
         self.compass_position_var = tk.StringVar(value="upper right")
         self._combo_row(sec, "Position:", self.compass_position_var,
                         CORNERS, self.app.on_compass, width=12)
@@ -101,7 +105,8 @@ class MapTabMixin:
         self.scale_bar_var = tk.BooleanVar(value=False)
         self._check(sec, "Show scale bar", self.scale_bar_var,
                     self.app.on_scale_bar)
-        self.scale_units_var = tk.StringVar(value="Kilometres")
+        sec = self._shown_while(sec, self.scale_bar_var)
+        self.scale_units_var = tk.StringVar(value="Kilometers")
         self._named_combo(sec, "Units:", self.scale_units_var,
                           SCALE_UNIT_LABELS, self.app.on_scale_bar, width=12)
         self.scale_position_var = tk.StringVar(value="lower left")
@@ -116,18 +121,16 @@ class MapTabMixin:
                           width=12)
         self.scale_fixed_length_var = tk.StringVar(value="")
         self.scale_fixed_spin = self._spin_row(
-            sec, "Fixed length:", self.scale_fixed_length_var, 0.1, 100000,
+            self._shown_while(sec, self.scale_length_mode_var,
+                              lambda name: name == "Fixed"),
+            "Fixed length:", self.scale_fixed_length_var, 0.1, 100000,
             10, self.app.on_scale_bar, width=8)
         self.scale_draggable_var = tk.BooleanVar(value=False)
         self._check(sec, "Drag to reposition", self.scale_draggable_var,
                     self.app.on_scale_bar)
-        ttk.Button(sec, text="Reset position",
-                   command=self.app.on_reset_scale_bar).pack(fill="x",
-                                                             pady=(2, 0))
-        ttk.Label(sec, text="On a world map the scale changes with latitude; "
-                            "the bar is accurate where it stands.",
-                  wraplength=PANEL_WIDTH - 60,
-                  foreground="#666666").pack(anchor="w", pady=(2, 0))
+        self._buttons(sec, ("Reset Position", self.app.on_reset_scale_bar))
+        self._note(sec, "On a world map the scale changes with latitude; "
+                        "the bar is accurate where it stands.")
         self.update_scale_length_state()
 
     def update_scale_length_state(self) -> None:
@@ -144,16 +147,20 @@ class MapTabMixin:
         defaults = InsetOptions()
         self.inset_var = tk.BooleanVar(value=defaults.show)
         self._check(sec, "Show inset map", self.inset_var, self.app.on_inset)
+        sec = self._shown_while(sec, self.inset_var)
         self.inset_region_var = tk.StringVar(
             value=name_for(INSET_REGION_LABELS, defaults.region))
         self._named_combo(sec, "Shows:", self.inset_region_var,
                           INSET_REGION_LABELS, self.app.on_inset, width=16)
         self.inset_zoom_out_var = tk.StringVar(value=f"{defaults.zoom_out:g}")
         self.inset_zoom_out_spin = self._spin_row(
-            sec, "Times the map's area:", self.inset_zoom_out_var, 2, 50, 1,
+            self._shown_while(sec, self.inset_region_var, _shows("around")),
+            "Times the map's area:", self.inset_zoom_out_var, 2, 50, 1,
             self.app.on_inset)
         # The custom area: typed in, or taken from the view - zoom in on the
         # area, click the button, and zoom back out.
+        custom = self._shown_while(sec, self.inset_region_var,
+                                   _shows("custom"))
         self.inset_extent_vars = [tk.StringVar() for _ in range(4)]
         self.inset_extent_spins = []
         for label, var, lo, hi in zip(
@@ -161,11 +168,9 @@ class MapTabMixin:
                 self.inset_extent_vars, (-180, -180, -90, -90),
                 (180, 180, 90, 90)):
             self.inset_extent_spins.append(self._spin_row(
-                sec, label, var, lo, hi, 1, self.app.on_inset, width=8))
-        self.inset_from_view_button = ttk.Button(
-            sec, text="Use current view",
-            command=self.app.on_inset_from_view)
-        self.inset_from_view_button.pack(fill="x", pady=(2, 2))
+                custom, label, var, lo, hi, 1, self.app.on_inset, width=8))
+        self._buttons(
+            custom, ("Use Current View", self.app.on_inset_from_view))
         self.inset_projection_var = tk.StringVar(
             value=name_for(INSET_PROJECTION_LABELS, defaults.projection))
         self._named_combo(sec, "Projection:", self.inset_projection_var,
@@ -192,19 +197,14 @@ class MapTabMixin:
         self._named_combo(sec, "Ocean:", self.inset_ocean_var,
                           INSET_OCEAN_LABELS, self.app.on_inset, width=12)
         self.inset_box_color_var = tk.StringVar(value=defaults.box_color)
-        self._color_row(sec, "Box colour:", self.inset_box_color_var,
+        self._color_row(sec, "Box color:", self.inset_box_color_var,
                         self.app.on_inset)
         self.inset_draggable_var = tk.BooleanVar(value=defaults.draggable)
         self._check(sec, "Drag to reposition", self.inset_draggable_var,
                     self.app.on_inset)
-        ttk.Button(sec, text="Reset position",
-                   command=self.app.on_reset_inset).pack(fill="x",
-                                                         pady=(2, 0))
-        ttk.Label(sec, text="A wider area marks the map's view with the "
-                            "box; a smaller one (Custom) is boxed on the "
-                            "map instead.",
-                  wraplength=PANEL_WIDTH - 60,
-                  foreground="#666666").pack(anchor="w", pady=(2, 0))
+        self._buttons(sec, ("Reset Position", self.app.on_reset_inset))
+        self._note(sec, "A wider area marks the map's view with the box; a "
+                        "smaller one (Custom) is boxed on the map instead.")
         self.update_inset_state()
 
     def update_inset_state(self) -> None:
@@ -270,23 +270,17 @@ class MapTabMixin:
             var.set("" if value is None else f"{round(float(value), 3):g}")
 
     def _build_graticule_section(self, tab) -> None:
-        sec = self._section(tab, "Graticule (grid)")
+        sec = self._section(tab, "Grid")
         self.graticule_var = tk.StringVar(value="Off")
-        self._combo_row(sec, "Grid spacing:", self.graticule_var,
+        self._combo_row(sec, "Spacing:", self.graticule_var,
                         GRATICULE_CHOICES, self.app.on_graticule, width=8)
         self.hide_grid_labels_var = tk.BooleanVar(value=False)
         self._check(sec, "Hide grid labels", self.hide_grid_labels_var,
                     self.app.on_graticule)
 
-    def _build_export_section(self, tab) -> None:
-        sec = self._section(tab, "Export")
-        # Persisted default DPI and print width (also saved in the
-        # project). The "Save map as..." dialog reads and updates them;
-        # format, print width and DPI are all chosen there.
+    def _init_export_settings(self) -> None:
+        """The DPI and print width of a saved map. The Save Map As dialog
+        shows and changes them; they are kept here, with the settings a
+        project stores."""
         self.dpi_var = tk.StringVar(value="200")
         self.export_width_var = tk.StringVar(value=AS_ON_SCREEN)
-        ttk.Button(sec, text="Save map as\N{HORIZONTAL ELLIPSIS}",
-                   command=self.app.on_save_image).pack(fill="x", pady=2)
-        ttk.Button(sec, text="Export as code (Python/R)"
-                            "\N{HORIZONTAL ELLIPSIS}",
-                   command=self.app.on_export_code).pack(fill="x", pady=2)

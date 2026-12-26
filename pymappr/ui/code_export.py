@@ -21,9 +21,11 @@ from tkinter import filedialog, messagebox, ttk
 
 from pymappr.export import codegen
 from pymappr.files import projects
+from pymappr.ui import theme
+from pymappr.ui.controls import hide_when_idle, note
+from pymappr.ui.dialog import Dialog
 from pymappr.ui.save_image import parse_print_width
 
-WRAP = 560
 NOTE = ("The script downloads its base layers from Natural Earth, so you "
         "can open it in an IDE and click Run. If a package it needs is "
         "missing, it prints the command to install it (or run it with "
@@ -35,23 +37,20 @@ NOTE = ("The script downloads its base layers from Natural Earth, so you "
 LANGUAGE_LABELS = {"R": "R (best effort)"}
 
 
-class CodeExportDialog(tk.Toplevel):
+class CodeExportDialog(Dialog):
     """Show pre-made Python/R code that recreates the current map."""
 
     def __init__(self, master, app):
-        super().__init__(master)
+        super().__init__(master, "Export Map as Code",
+                         resizable=(True, True))
         self.app = app
-        self.title("Export map as code")
-        self.transient(master)
-        self.minsize(640, 520)
+        self.minsize(theme.px(700), theme.px(520))
 
-        body = ttk.Frame(self, padding=12)
-        body.pack(fill="both", expand=True)
-        ttk.Label(body, text=NOTE, wraplength=WRAP,
-                  justify="left", foreground="#333333").pack(anchor="w")
+        body = self.body
+        note(body, NOTE)
 
         row = ttk.Frame(body)
-        row.pack(fill="x", pady=(10, 4))
+        row.pack(fill="x", pady=(theme.px(10), theme.px(8)))
         ttk.Label(row, text="Language:").pack(side="left")
         stored = str(projects.load_settings().get("code_export_language",
                                                   ""))
@@ -62,39 +61,33 @@ class CodeExportDialog(tk.Toplevel):
                             value=language,
                             variable=self._language_var,
                             command=self._refresh).pack(side="left",
-                                                        padx=(8, 0))
-        self._status = ttk.Label(row, text="", foreground="#666666")
+                                                        padx=(theme.px(10), 0))
+        self._status = ttk.Label(row, text="", style="Secondary.TLabel")
         self._status.pack(side="right")
 
         out_frame = ttk.Frame(body)
         out_frame.pack(fill="both", expand=True)
         self._output = tk.Text(out_frame, height=22, width=80,
-                               state="disabled", wrap="none")
+                               state="disabled", wrap="none",
+                               font="TkFixedFont")
         yscroll = ttk.Scrollbar(out_frame, orient="vertical",
                                 command=self._output.yview)
         xscroll = ttk.Scrollbar(out_frame, orient="horizontal",
                                 command=self._output.xview)
-        self._output.configure(yscrollcommand=yscroll.set,
-                               xscrollcommand=xscroll.set)
         yscroll.pack(side="right", fill="y")
-        xscroll.pack(side="bottom", fill="x")
         self._output.pack(side="left", fill="both", expand=True)
+        self._output.configure(
+            yscrollcommand=yscroll.set, xscrollcommand=hide_when_idle(
+                xscroll, side="bottom", fill="x", before=self._output))
 
-        row = ttk.Frame(body)
-        row.pack(fill="x", pady=(8, 0))
-        ttk.Button(row, text="Copy code",
-                   command=self._copy).pack(side="left")
-        ttk.Button(row, text="Save code as\N{HORIZONTAL ELLIPSIS}",
-                   command=self._save).pack(side="left", padx=(6, 0))
-        ttk.Button(row, text="Save as working directory"
-                            "\N{HORIZONTAL ELLIPSIS}",
-                   command=self._save_directory).pack(side="left",
-                                                      padx=(6, 0))
-        ttk.Button(row, text="Close",
-                   command=self.destroy).pack(side="right")
-
-        self.bind("<Escape>", lambda _e: self.destroy())
+        self.buttons(
+            default=("Save Code As\N{HORIZONTAL ELLIPSIS}", self._save),
+            cancel=("Close", self.destroy),
+            others=(("Copy Code", self._copy),
+                    ("Save as Working Directory\N{HORIZONTAL ELLIPSIS}",
+                     self._save_directory)))
         self._refresh()
+        self.present()
 
     # ------------------------------------------------------------- code
 

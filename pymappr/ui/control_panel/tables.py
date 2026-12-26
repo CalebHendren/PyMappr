@@ -17,7 +17,7 @@ GRATICULE_CHOICES = {"Off": None, "1\N{DEGREE SIGN}": 1.0,
 # Display label -> renderer orientation key.
 ORIENTATION_LABELS = {"Landscape": "landscape", "Portrait": "portrait"}
 # Display label -> ScaleBarOptions.units / .style / .length_mode value.
-SCALE_UNIT_LABELS = {"Kilometres": "km", "Miles": "mi", "Both": "both"}
+SCALE_UNIT_LABELS = {"Kilometers": "km", "Miles": "mi", "Both": "both"}
 SCALE_STYLE_LABELS = {"Segmented": "segmented", "Plain bar": "plain"}
 SCALE_LENGTH_LABELS = {"Automatic": "auto", "Fixed": "fixed"}
 COMPASS_STYLE_LABELS = {"Arrow with N": "arrow", "Filled triangle": "triangle"}
@@ -113,7 +113,7 @@ LEGEND_ROWS = [
     ]),
     ("Rows and order", True, [
         ("hierarchy", "choice", "Hierarchy:", HIERARCHY_MODES),
-        (None, "note", "Nesting also lets shapes repeat across colour "
+        (None, "note", "Nesting also lets shapes repeat across color "
                        "groups, so a hierarchy needs fewer of them.", None),
         ("order", "choice", "Order:", ENTRY_ORDERS),
         ("counts", "check", "Show point counts", None),
@@ -130,9 +130,9 @@ LEGEND_ROWS = [
         ("bold_groups", "check", "Bold the group rows", None),
         ("group_spacer", "check", "Blank row between groups", None),
         ("group_swatch", "choice", "Group swatch:", GROUP_SWATCHES),
-        ("symbol_swatch_color", "color", "Crossed symbol colour:", None),
+        ("symbol_swatch_color", "color", "Crossed symbol color:", None),
         (None, "note", "Used only when the columns cross, where a shape "
-                       "appears in every colour.", None),
+                       "appears in every color.", None),
     ]),
     ("Layout", False, [
         ("columns", "number", "Columns:", (1, 6, 1)),
@@ -159,8 +159,8 @@ LEGEND_ROWS = [
         ("title_fontsize", "number", "Title font size:", (4, 40, 1)),
         ("font_family", "choice", "Font:", FONT_FAMILIES),
         ("title_align", "choice", "Title align:", TITLE_ALIGNMENTS),
-        ("label_color", "color", "Label colour:", None),
-        ("title_color", "color", "Title colour:", None),
+        ("label_color", "color", "Label color:", None),
+        ("title_color", "color", "Title color:", None),
         ("label", "style", "Label text:", None),
         ("title", "style", "Title text:", None),
     ]),
