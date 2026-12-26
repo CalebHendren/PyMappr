@@ -168,6 +168,15 @@ def test_the_tab_view_shows_one_page_at_a_time(tk_root):
         tabs.destroy()
 
 
+def test_arrow_keys_on_an_empty_tab_view_do_nothing(tk_root):
+    view = TabView(tk_root)
+    try:
+        view.control._step(1)
+        view.control._step(-1)
+    finally:
+        view.destroy()
+
+
 def test_a_disabled_toolbar_item_does_nothing(tk_root):
     calls = []
     item = ToolItem(tk_root, "back", "Back", lambda: calls.append(1))
@@ -475,6 +484,8 @@ def test_settings_of_something_switched_off_take_no_room(window):
     assert not shown(spin)
     panel.scale_length_mode_var.set("Fixed")
     assert shown(spin)
+    window.root.update_idletasks()
+    assert spin.master.master.master.winfo_reqheight() > 10
     panel.scale_bar_var.set(False)
     panel.scale_length_mode_var.set("Automatic")
     assert not shown(spin)

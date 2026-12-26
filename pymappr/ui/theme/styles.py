@@ -310,12 +310,12 @@ class ThemeBuilder:
                 ("pressed", thumb(p.thumb_hover, vertical)),
                 ("active", thumb(p.thumb_hover, vertical)),
                 border=border, sticky="nsew")
-            layout = [("Scrollbar.background", {"sticky": "nsew"}),
-                      (element, {"expand": True, "sticky": "nsew"})]
+            # No trough: only the thumb shows, as on macOS.
+            children = [(element, {"expand": True, "sticky": "nsew"})]
             for prefix in ("", "Card."):
                 self.style.layout(f"{orient}.{prefix}TScrollbar", [
                     ("Scrollbar.padding", {"sticky": "nsew",
-                                           "children": layout[1:]})])
+                                           "children": children})])
         self._pair("TScrollbar")
 
         knob_size, rail = px(18), px(4)

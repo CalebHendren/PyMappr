@@ -60,7 +60,7 @@ class ManualEntryDialog(Dialog):
         text_frame = ttk.Frame(self.body)
         text_frame.pack(fill="both", expand=True)
         self._text = tk.Text(text_frame, width=52, height=10, undo=True,
-                             wrap="none", font="TkFixedFont")
+                             wrap="word", font="TkFixedFont")
         scroll = ttk.Scrollbar(text_frame, orient="vertical",
                                command=self._text.yview)
         self._text.pack(side="left", fill="both", expand=True)

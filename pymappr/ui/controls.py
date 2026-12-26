@@ -198,7 +198,9 @@ class SegmentedControl(Drawn):
             self._command(min(max(index, 0), len(self.titles) - 1))
 
     def _step(self, by: int) -> None:
-        self._command(min(max(self.selected + by, 0), len(self.titles) - 1))
+        if self.titles:
+            self._command(min(max(self.selected + by, 0),
+                              len(self.titles) - 1))
 
     def select(self, index: int) -> None:
         self.selected = index
