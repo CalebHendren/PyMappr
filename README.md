@@ -49,7 +49,7 @@ are all inlined.
 
 ```bash
 python minimappr/build.py          # rebuild index.html from minimappr/
-python -m pytest tests/            # MiniMappr's tests
+python -m pytest tests/            # MiniMappr's tests; those that run the app need Node
 ```
 
 - `minimappr/app/` holds the scripts, `minimappr/body.html` the page body,

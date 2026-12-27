@@ -1,4 +1,4 @@
-/* export (ported from ui/save_image.py) */
+/* export (ported from export/image.py) */
 // The image is the map frame and what is drawn around it - title, legend,
 // scale bar, grid labels - cropped out of the window, so a portrait map
 // loses its side bars as PyMappr's export does. Its print width is the
@@ -7,7 +7,7 @@
 // legend or inset was dragged out past the frame. The pixels follow from the
 // width and the DPI.
 const PUBLICATION_DPI=600;
-// A journal page, Zootaxa's and Phytotaxa's. Matches save_image.JOURNAL_PAGE_WIDTH.
+// A journal page, Zootaxa's and Phytotaxa's. Matches export/image.py's JOURNAL_PAGE_WIDTH.
 const PUBLICATION_WIDTH=[17, "cm"];
 const MAX_EXPORT_SIDE=16384, MAX_EXPORT_AREA=120e6;
 const EXPORT_TYPES={

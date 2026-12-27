@@ -1,7 +1,7 @@
-"""Checks on the MiniMappr front end.
+"""Checks on the MiniMappr front end, read as text.
 
-There is no JavaScript engine in this project, so these do not run the app.
-What they do cover is the contract that is easiest to break by hand: a
+These do not run the app; tests/test_minimappr_run.py does. What they do cover
+is the contract that is easiest to break by hand: a
 legend setting is declared once in ``LEGEND_CONTROLS`` and has to line up
 with a control in the markup, with the code that reads it, and with the
 generated ``index.html``. A mismatch there is silent in the browser - the
@@ -286,24 +286,18 @@ def test_every_pymappr_projection_is_offered(app_js):
 
 
 def test_every_pymappr_grid_spacing_is_offered(body):
-    # The control panel imports Tk, so its table is read as text.
-    tables = PYMAPPR / "pymappr" / "ui" / "control_panel" / "tables.py"
-    source = tables.read_text(encoding="utf-8")
-    # The labels hold "\N{DEGREE SIGN}", so the table ends at a brace that
-    # closes a line, not at the first one.
-    block = re.search(r"GRATICULE_CHOICES = \{(.*?)\}\n", source, re.S).group(1)
-    pymappr = {float(v) for v in re.findall(r":\s*([\d.]+)", block)}
+    from pymappr.styling.choices import GRATICULE_CHOICES
+
+    pymappr = {v for v in GRATICULE_CHOICES.values() if v is not None}
     offered = {float(v) for v in re.findall(r'data-grat="([\d.]+)"', body)}
     assert pymappr and pymappr <= offered
 
 
 def test_publication_style_matches_pymappr(app_js):
-    from pymappr.styling.legend import PUBLICATION_LEGEND, LegendOptions
+    from pymappr.export.image import PUBLICATION_DPI
+    from pymappr.styling.legend import PUBLICATION_LEGEND
 
-    source = (PYMAPPR / "pymappr" / "handlers" / "presets.py").read_text(
-        encoding="utf-8")
-    dpi = re.search(r'PUBLICATION_DPI = "(\d+)"', source).group(1)
-    assert _js_value(app_js, "PUBLICATION_DPI") == float(dpi)
+    assert _js_value(app_js, "PUBLICATION_DPI") == float(PUBLICATION_DPI)
 
     table = re.search(r"const PUBLICATION_LEGEND = \{(.*?)\};", app_js, re.S)
     js = {key: _literal(value) for key, value in
@@ -322,11 +316,11 @@ def test_publication_style_matches_pymappr(app_js):
 
 
 def test_publication_width_matches_pymappr(app_js):
-    from pymappr.ui.save_image import JOURNAL_PAGE_WIDTH
+    from pymappr.export.image import PUBLICATION_WIDTH
 
     width = re.search(r'const PUBLICATION_WIDTH=\[([\d.]+), "(\w+)"\]', app_js)
     assert width, "PUBLICATION_WIDTH not found"
-    assert JOURNAL_PAGE_WIDTH.startswith(f"{width.group(1)} {width.group(2)}")
+    assert PUBLICATION_WIDTH.startswith(f"{width.group(1)} {width.group(2)}")
 
 
 def test_legend_defaults_match_pymappr(controls):

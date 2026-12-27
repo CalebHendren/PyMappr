@@ -73,6 +73,8 @@ function markerPath(marker,m){
 
 /* coordinate parsing (ported from coords.py) */
 const HEMI = {N:1,S:-1,E:1,W:-1};
+// What autocorrect and typesetting turn quotes and minus signs into.
+const PLAIN = {"\u2018":"'", "\u2019":"'", "\u201c":'"', "\u201d":'"', "\u2212":"-", "\u2013":"-"};
 const DMS_RE = /^(\d+(?:[.,]\d+)?(?![\d.,]))\s*(?:[°ºd]|deg(?:rees)?)?(?:[\s:]*(\d+(?:[.,]\d+)?(?![\d.,]))\s*([′ʹ']|m(?:in(?:utes)?)?)?)?(?:[\s:]*(\d+(?:[.,]\d+)?(?![\d.,]))\s*(?:[″ʺ"]|''|s(?:ec(?:onds)?)?)?)?\s*$/i;
 function toFloat(t){ return parseFloat(String(t).replace(",",".")); }
 // A trailing "s" closes a DMS value rather than meaning South when it sits
@@ -93,7 +95,7 @@ function parseCoordinate(value, kind){
     if(value< -limit || value>limit) throw new Error(kind+" out of range");
     return value;
   }
-  let text = String(value).trim();
+  let text = String(value).replace(/[\u2018\u2019\u201c\u201d\u2212\u2013]/g, c=>PLAIN[c]).trim();
   if(!text) throw new Error("missing "+kind);
   let sign=null, hemi=null, m;
   if((m = text.match(/^([NSEW])\s*(.*)$/i))){ hemi=m[1].toUpperCase(); sign=HEMI[hemi]; text=m[2]; }
@@ -124,36 +126,63 @@ function parseCoordinate(value, kind){
 }
 
 /* delimited-text parsing */
+// A file's text: what its byte order mark says, else UTF-8 when it reads as
+// that, else Windows-1252, which is what Excel writes for its plain "CSV"
+// format on a Western Windows. A few bad bytes in a file whose other accents
+// are UTF-8 do not make it Windows-1252. Mirrors data_loader._text_encoding.
+function decodeText(buffer){
+  const b=new Uint8Array(buffer), read=label=>new TextDecoder(label).decode(b);
+  if(b[0]===0xff && b[1]===0xfe) return read("utf-16le");
+  if(b[0]===0xfe && b[1]===0xff) return read("utf-16be");
+  const text=read("utf-8"), bad=(text.match(/\ufffd/g)||[]).length;
+  if(!bad) return text;
+  const good=(text.match(/[^\x00-\x7f]/g)||[]).length-bad;
+  return good>bad ? text : read("windows-1252");
+}
+// The delimiter the first line with anything on it uses most. Where the comma
+// is the decimal mark, a row such as "A;12,5;45,2" has as many commas as
+// semicolons, so a tie goes against the comma.
 function detectDelim(text){
-  const line = text.split(/\r?\n/,1)[0] || "";
-  const counts = {",":0,"\t":0,";":0};
-  let q=false;
-  for(const ch of line){ if(ch==='"') q=!q; else if(!q && ch in counts) counts[ch]++; }
-  let best=",", n=-1; for(const d in counts){ if(counts[d]>n){n=counts[d];best=d;} }
+  const line = text.split(/\r\n|\r|\n/).find(l=>l.trim()) || "";
+  const counts = {",":0,";":0,"\t":0};
+  let q=false, start=true;   // start: nothing in the field yet
+  for(let i=0;i<line.length;i++){
+    const ch=line[i];
+    if(q){ if(ch==='"'){ if(line[i+1]==='"') i++; else q=false; } continue; }
+    if(ch==='"' && start){ q=true; start=false; }
+    else if(ch in counts){ counts[ch]++; start=true; }
+    else if(ch!==" ") start=false;
+  }
+  let best=",", n=-1; for(const d in counts){ if(counts[d]>=n && (counts[d] || n<0)){n=counts[d];best=d;} }
   return best;
 }
 // headers: whether the first row names the columns; undefined guesses it
 // (headersLookLikeData). Without headers every row is data and the columns
-// are "Column 1", "Column 2", ... Mirrors data_loader.read_table.
+// are "Column 1", "Column 2", ... `lines` holds the line of the text each data
+// row starts on. A quote only opens a quoted field at the field's start:
+// elsewhere it is a character, such as the seconds mark in 40°26'46"N.
+// Mirrors data_loader.read_table.
 function parseDelimited(text, headers){
   text = text.replace(/^﻿/,"");
   const delim = detectDelim(text);
-  const rows=[]; let field="", row=[], q=false;
+  const rows=[]; let field="", row=[], q=false, line=1, start=1;
+  const endRow=()=>{ row.push(field); rows.push({cells:row, line:start}); field=""; row=[]; };
   for(let i=0;i<text.length;i++){
-    const c=text[i];
+    const c=text[i], newline=c==="\n" || (c==="\r" && text[i+1]!=="\n");
+    if(newline) line++;
     if(q){
       if(c==='"'){ if(text[i+1]==='"'){field+='"';i++;} else q=false; }
       else field+=c;
     } else {
-      if(c==='"') q=true;
+      if(c==='"' && !field.trim()){ q=true; field=""; }
       else if(c===delim){ row.push(field); field=""; }
-      else if(c==="\n"){ row.push(field); rows.push(row); field=""; row=[]; }
+      else if(newline){ endRow(); start=line; }
       else if(c==="\r"){ /* skip */ }
       else field+=c;
     }
   }
-  if(field.length||row.length){ row.push(field); rows.push(row); }
-  const clean = rows.filter(r=>r.some(v=>v!==""));
+  if(field.length||row.length) endRow();
+  const kept = rows.filter(r=>r.cells.some(v=>v.trim()!=="")), clean=kept.map(r=>r.cells);
   if(!clean.length) return {columns:[],rows:[],headers:headers!==false};
   if(headers===undefined) headers=!headersLookLikeData(clean[0]);
   const width=Math.max(...clean.map(r=>r.length));
@@ -161,7 +190,7 @@ function parseDelimited(text, headers){
     ? uniqueNames(clean[0].map((h,i)=>h.trim()||("Column "+(i+1))))
     : Array.from({length:width},(_,i)=>"Column "+(i+1));
   const data = clean.slice(headers?1:0).map(r=>{ const o={}; header.forEach((h,i)=>o[h]=(r[i]??"").trim()); return o; });
-  return {columns:header, rows:data, headers};
+  return {columns:header, rows:data, headers, lines:kept.slice(headers?1:0).map(r=>r.line)};
 }
 // Two headers that read the same would share one attribute key, and the
 // second would silently overwrite the first; number the repeats instead.
@@ -184,12 +213,16 @@ function headersLookLikeData(cells){
 // data_loader.guess_mapping.
 const LON_HINTS=["lon","lng","long","longitude","x"];
 const LAT_HINTS=["lat","latitude","y"];
-// An exact hint ("lng"), then a header starting with one ("Long."), then one
-// containing the whole word ("decimalLongitude"). Short hints never match
-// inside other words: "x" and "y" sit in Taxon, Family and Locality.
+// An exact hint ("lng"), then a header starting with one as a word of its own
+// ("Lat_dd"), then one starting with it at all ("Longdec", but "Latin name"
+// too, hence last of the two), then one containing the whole word
+// ("decimalLongitude"). Short hints never match inside other words: "x" and
+// "y" sit in Taxon, Family and Locality.
 function matchColumn(columns, hints){
   const lowered=new Map(columns.map(c=>[c.toLowerCase().trim(), c]));
-  const rules=[(low,h)=>low===h, (low,h)=>h.length>1 && low.startsWith(h),
+  const rules=[(low,h)=>low===h,
+               (low,h)=>h.length>1 && low.startsWith(h) && !/^\p{L}/u.test(low.slice(h.length)),
+               (low,h)=>h.length>1 && low.startsWith(h),
                (low,h)=>h.length>4 && low.includes(h)];
   for(const rule of rules)
     for(const hint of hints)

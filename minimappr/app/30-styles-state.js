@@ -11,15 +11,17 @@ function bucketBy(rows, keyOf){
   }
   return buckets;
 }
+// The group of the rows with nothing in the grouping column.
+const BLANK_GROUP="(blank)";
 function groupPoints(rows, groupBy){
   if(!rows.length) return [];
   if(!groupBy) return [["All points", rows]];
-  return [...bucketBy(rows, r=>r._attr[groupBy]??"")].map(([lab,sub])=>[lab||"(blank)", sub]);
+  return [...bucketBy(rows, r=>r._attr[groupBy]??"")].map(([lab,sub])=>[lab||BLANK_GROUP, sub]);
 }
 // `offset` starts the colours further into the palette, so several datasets
 // on one map get distinct default colours. Mirrors styles.default_styles.
 function defaultStyles(labels, colorKeys, varySymbols, base, offset=0){
-  const styles={}, pal=palette();
+  const styles=Object.create(null), pal=palette();
   if(!colorKeys){
     labels.forEach((lab,i)=>{
       styles[lab]= labels.length===1
@@ -29,12 +31,14 @@ function defaultStyles(labels, colorKeys, varySymbols, base, offset=0){
     });
     return styles;
   }
+  // Shapes start again with each palette colour, not with each colour group:
+  // with more groups than colours, two groups share one, and their members
+  // must not look alike.
   const order=new Map(), seen={};
   for(const key of colorKeys) if(!order.has(key)) order.set(key, order.size);
   labels.forEach((lab,i)=>{
-    const key=colorKeys[i]; const s=seen[key]||0; seen[key]=s+1;
-    styles[lab]={color:pal[(order.get(key)+offset)%pal.length],
-      marker:MARKER_CYCLE[s%MARKER_CYCLE.length], size:base.size};
+    const color=pal[(order.get(colorKeys[i])+offset)%pal.length], s=seen[color]||0; seen[color]=s+1;
+    styles[lab]={color, marker:MARKER_CYCLE[s%MARKER_CYCLE.length], size:base.size};
   });
   return styles;
 }
@@ -55,19 +59,17 @@ function paletteOffsets(){
 // LEGIBLE_MARKER_LIMIT in styles.py.
 const LEGIBLE_MARKER_LIMIT=6;
 // How many shapes a reader has to tell apart: under nesting, the most
-// symbol values inside one colour group (shapes restart per group);
+// symbol values drawn in any one colour (shapes restart per palette colour);
 // otherwise every symbol value. Mirrors styles.marker_load.
 function markerLoad(rows, colorKey, symbolKey, hierarchy){
   if(!symbolKey || !rows.length) return 0;
   if(!resolveNesting(rows, colorKey, symbolKey, hierarchy))
     return new Set(rows.map(r=>r._attr[symbolKey]??"")).size;
-  const per=new Map();
-  for(const r of rows){
-    const c=r._attr[colorKey]??"";
-    if(!per.has(c)) per.set(c, new Set());
-    per.get(c).add(r._attr[symbolKey]??"");
-  }
-  return Math.max(...[...per.values()].map(s=>s.size));
+  const size=palette().length, load=new Map();
+  const shade=new Map(uniqueInOrder(rows.map(r=>r._attr[colorKey]??"")).map((v,i)=>[v,i%size]));
+  for(const c of ownerMap(rows, symbolKey, colorKey).values())
+    load.set(shade.get(c), (load.get(shade.get(c))||0)+1);
+  return Math.max(...load.values());
 }
 // A warning for the status line when the map asks too much of its shapes,
 // or when forced nesting leaves the key not describing the map; null when
@@ -97,13 +99,8 @@ function legendWarning(visible){
 // it safe to reuse shapes across colour groups and to draw one nested key.
 function nestsWithin(rows, colorKey, symbolKey){
   if(!colorKey || !symbolKey || !rows.length) return false;
-  const owner={};
-  for(const r of rows){
-    const c=r._attr[colorKey]??"", s=r._attr[symbolKey]??"";
-    if(owner[s]!==undefined && owner[s]!==c) return false;
-    owner[s]=c;
-  }
-  return true;
+  const owner=ownerMap(rows, symbolKey, colorKey);
+  return rows.every(r=>owner.get(r._attr[symbolKey]??"")===(r._attr[colorKey]??""));
 }
 
 // Legend rows are identified by a tagged key - the same tagging legendCounts
@@ -120,6 +117,9 @@ function applyOverride(style, o){
   return {color:o.color||style.color, marker:o.marker||style.marker,
           size:o.size||style.size};
 }
+// The colour of a nested key's block: the one pinned on the row heading it,
+// or `color`, the palette's.
+function headingColor(ds, value, color){ return (ds.overrides[rowKey("color",value)]||{}).color || color; }
 function overrideLabel(o){ return (o && o.label) ? String(o.label) : null; }
 function isHidden(o){ return !!(o && o.hidden); }
 function manualOrder(o){
@@ -138,12 +138,14 @@ function resolveNesting(rows, colorKey, symbolKey, mode){
 }
 // Symbol value -> the colour group it belongs to, first occurrence wins.
 // Under real nesting each symbol has one colour so the rule never bites; it
-// only matters when nesting is forced onto crossed columns.
+// only matters when nesting is forced onto crossed columns. This and the
+// colour and symbol maps are Maps, not objects: an object lists keys that look
+// like whole numbers (years, plot numbers) first, whatever order they came in.
 function ownerMap(rows, symbolKey, colorKey){
-  const owner={};
+  const owner=new Map();
   for(const r of rows){
     const s=r._attr[symbolKey]??"";
-    if(!(s in owner)) owner[s]=r._attr[colorKey]??"";
+    if(!owner.has(s)) owner.set(s, r._attr[colorKey]??"");
   }
   return owner;
 }
@@ -179,19 +181,20 @@ function legendLabel(value, n, total){
 // `nested` and `owner` come from the caller, which needs them for the legend
 // too, so the hierarchy is worked out once per dataset per render.
 function attributeStyleMaps(rows, colorKey, symbolKey, nested, owner){
-  const colorMap={}, symbolMap={}, pal=palette();
+  const colorMap=new Map(), symbolMap=new Map(), pal=palette();
   if(colorKey){ uniqueInOrder(rows.map(r=>r._attr[colorKey]??"")).forEach((v,i)=>{
-    colorMap[v]=pal[i%pal.length]; }); }
+    colorMap.set(v, pal[i%pal.length]); }); }
   if(symbolKey){
     // Shapes may only repeat when a colour tells the repeats apart, so the
-    // cycle restarts per colour group when the columns nest: three genera of
-    // three species each then need three shapes rather than nine. Turning
-    // nesting off therefore also gives every symbol its own shape again.
+    // cycle restarts per colour when the columns nest: three genera of three
+    // species each then need three shapes rather than nine. By colour rather
+    // than by group, as in defaultStyles. Turning nesting off therefore also
+    // gives every symbol its own shape again.
     const seen={};
     uniqueInOrder(rows.map(r=>r._attr[symbolKey]??"")).forEach(v=>{
-      const g=nested?(owner[v]??""):"";
-      const i=seen[g]||0; seen[g]=i+1;
-      symbolMap[v]=MARKER_CYCLE[i%MARKER_CYCLE.length]; });
+      const c=nested?colorMap.get(owner.get(v)):"";
+      const i=seen[c]||0; seen[c]=i+1;
+      symbolMap.set(v, MARKER_CYCLE[i%MARKER_CYCLE.length]); });
   }
   return {colorMap, symbolMap};
 }
@@ -398,16 +401,19 @@ function resolveGroups(ds, offset){
     const nestedNow = resolveNesting(rows, ds.colorBy, ds.symbolBy, opts.legHierarchy);
     const owner = nestedNow ? ownerMap(rows, ds.symbolBy, ds.colorBy) : null;
     const {colorMap,symbolMap} = attributeStyleMaps(rows, ds.colorBy, ds.symbolBy, nestedNow, owner);
-    const defColor = Object.values(colorMap)[0]||palette()[0];
+    const defColor = palette()[0];
     const combos = bucketBy(shown, r=>(r._attr[ds.colorBy]??"")+ROW_SEP+(r._attr[ds.symbolBy]??""));
     const groups = [...combos.values()].map(sub=>{
       const cv=sub[0]._attr[ds.colorBy]??"", sv=sub[0]._attr[ds.symbolBy]??"";
       const label = [cv,sv].filter(Boolean).join(" / ") || "All points";
-      let style={color:colorMap[cv]||defColor, marker:symbolMap[sv]||"Circle", size:ds.base.size};
+      let style={color:colorMap.get(cv)||defColor, marker:symbolMap.get(sv)||"Circle", size:ds.base.size};
       // The row that governs a combination depends on the shape of the key:
       // a nested leaf owns the whole combination, while a crossed key takes
       // its colour from the colour row and its shape from the symbol row.
       if(nestedNow){
+        // The row heading a block names its colour, so its children wear it
+        // unless one was given a colour of its own.
+        style.color=headingColor(ds, cv, style.color);
         style=applyOverride(style, ds.overrides[rowKey("pair",cv,sv)]);
       } else {
         // A colour pinned on the symbol row only reaches the points when no

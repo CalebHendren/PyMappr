@@ -68,7 +68,7 @@ function zoomToData(){
   const fill=Math.max((rx1-rx0)/(sb[1][0]-sb[0][0]), (ry1-ry0)/(sb[1][1]-sb[0][1]));
   if(k>1.05 && k>=fill-1e-6){
     view={k, x:(rx0+rx1)/2-k*(bx0+bx1)/2, y:(ry0+ry1)/2-k*(by0+by1)/2};
-    frameRect=rect; clampView();
+    clampView();
   }
   render();
 }
@@ -124,7 +124,7 @@ function storedDataset(ds){
 function saveState(){
   try{
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      theme:$("#themeSelect").value, sizes:"pt", datasets:datasets.map(storedDataset), selId, nextId, opts, view, legendDrag
+      theme:$("#themeSelect").value, sizes:"pt", datasets:datasets.map(storedDataset), selId, nextId, opts, view, viewFit, legendDrag
     }));
   }catch(e){
     // Private mode or over quota: keep working, but say once that a reload
@@ -199,6 +199,9 @@ function loadState(){
   normalizeInsetOpts();
   const v=d.view;
   if(v && [v.k,v.x,v.y].every(n=>typeof n==="number" && isFinite(n))) view={k:v.k,x:v.x,y:v.y};
+  // The window it was saved in may have had another size.
+  const f=d.viewFit;
+  if(f && f.s>0 && [f.s,f.tx,f.ty,f.cx,f.cy].every(Number.isFinite)) viewFit=f;
   legendDrag=d.legendDrag||null;
   return true;
 }
