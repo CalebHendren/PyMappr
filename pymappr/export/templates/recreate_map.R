@@ -256,26 +256,49 @@ cap_ring <- function(lon0, lat0, radius, n) {
   cbind(lon0 + dlon * 180 / pi, lat * 180 / pi)
 }
 
+pole_cap_coords <- function(lon0, lat0, radius, north) {
+  # The boundary of a cap enclosing a pole: a dome traced by longitude and
+  # closed along the pole. Sorting the traced ring by longitude instead
+  # leaves a wedge over the pole's meridian that clips borders away.
+  lons <- lon0 + seq(-180, 180, length.out = 361)
+  phi0 <- lat0 * pi / 180
+  r <- radius * pi / 180
+  dlon <- (lons - lon0) * pi / 180
+  a <- sin(phi0)
+  b <- cos(phi0) * cos(dlon)
+  c <- cos(r)
+  magnitude <- sqrt(a^2 + b^2)
+  beta <- acos(pmin(pmax(c / magnitude, -1), 1))
+  alpha <- atan2(a, b)
+  half <- pi / 2
+  boundary <- numeric(length(lons))
+  for (i in seq_along(lons)) {
+    cands <- c(alpha[i] + beta[i], alpha[i] - beta[i])
+    keep <- cands[cands >= -half - 1e-9 & cands <= half + 1e-9]
+    if (length(keep) == 0) {
+      boundary[i] <- if (north) half else -half
+    } else {
+      value <- if (north) min(keep) else max(keep)
+      boundary[i] <- min(max(value, -half), half)
+    }
+  }
+  top <- if (north) 90 else -90
+  rbind(cbind(lons, boundary * 180 / pi),
+        c(lon0 + 180, top), c(lon0 - 180, top))
+}
+
 cap_polygon <- function(lon0, lat0, radius) {
   # A spherical cap (a lon/lat polygon), such as an orthographic globe's
-  # near hemisphere, with +/-360 copies so a cap
-  # crossing the antimeridian still covers data stored in [-180, 180].
-  ring <- cap_ring(lon0, lat0, radius, 181)
-  lon <- ring[, 1]
-  lat <- ring[, 2]
+  # near hemisphere, with +/-360 copies so a cap crossing the antimeridian
+  # still covers data stored in [-180, 180].
   if (lat0 + radius >= 90) {          # cap encloses the north pole
-    ord <- order(lon)
-    coords <- rbind(cbind(lon[ord], lat[ord]),
-                    c(lon0 + 180, 90), c(lon0 - 180, 90),
-                    c(lon[ord][1], lat[ord][1]))
+    coords <- pole_cap_coords(lon0, lat0, radius, north = TRUE)
   } else if (lat0 - radius <= -90) {  # ... or the south pole
-    ord <- order(lon)
-    coords <- rbind(cbind(lon[ord], lat[ord]),
-                    c(lon0 + 180, -90), c(lon0 - 180, -90),
-                    c(lon[ord][1], lat[ord][1]))
+    coords <- pole_cap_coords(lon0, lat0, radius, north = FALSE)
   } else {
+    ring <- cap_ring(lon0, lat0, radius, 181)
     # sin(2 * pi) misses 0 by ~1e-14, so close the ring explicitly.
-    coords <- rbind(cbind(lon, lat), c(lon[1], lat[1]))
+    coords <- rbind(ring, ring[1, ])
   }
   base <- sf::st_polygon(list(coords))
   parts <- lapply(c(-360, 0, 360), function(off) base + c(off, 0))

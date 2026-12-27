@@ -236,6 +236,126 @@ class BoundedCache(OrderedDict):
             self.popitem(last=False)
 
 
+def _close_rings(geometry):
+    """Return *geometry* with every open ring closed (first point repeated).
+
+    Shapely's own constructors close rings, but a geometry read from WKB can
+    still carry an open one, which GEOS then refuses to use. Some open
+    datasets (the biodiversity hotspots) ship such a ring.
+    """
+    kind = getattr(geometry, "geom_type", None)
+    if kind == "Polygon":
+        if all(ring.is_closed
+               for ring in (geometry.exterior, *geometry.interiors)):
+            return geometry
+        return _closed_polygon(geometry)
+    if kind == "MultiPolygon":
+        if all(all(ring.is_closed for ring in (part.exterior, *part.interiors))
+               for part in geometry.geoms):
+            return geometry
+        from shapely.geometry import MultiPolygon
+
+        return MultiPolygon([_close_rings(part) for part in geometry.geoms])
+    return geometry
+
+
+def _closed_polygon(polygon):
+    from shapely.geometry import Polygon
+
+    rings = []
+    for ring in (polygon.exterior, *polygon.interiors):
+        coords = list(ring.coords)
+        if coords and coords[0] != coords[-1]:
+            coords.append(coords[0])
+        rings.append(coords)
+    return Polygon(rings[0], rings[1:])
+
+
+def _closed_ring_wkb(data):
+    """Polygon or MultiPolygon WKB with every open ring closed, as WKB.
+
+    ``shapely.from_wkb`` refuses an open ring outright, but GDAL reads the
+    file and returns its WKB anyway; the rings are closed here before
+    shapely builds the geometry.
+    """
+    import struct
+
+    if not data:
+        return data
+    endian = "<" if data[0] == 1 else ">"
+    geom_type = struct.unpack_from(endian + "I", data, 1)[0]
+    if geom_type == 3:        # Polygon
+        nrings = struct.unpack_from(endian + "I", data, 5)[0]
+        rings, pos = [], 9
+        for _ in range(nrings):
+            npoints = struct.unpack_from(endian + "I", data, pos)[0]
+            start, end = pos + 4, pos + 4 + 16 * npoints
+            ring = data[start:end]
+            if npoints and ring[-16:] != ring[:16]:
+                ring += ring[:16]
+                npoints += 1
+            rings.append(struct.pack(endian + "I", npoints) + ring)
+            pos = end
+        return (data[:5] + struct.pack(endian + "I", nrings)
+                + b"".join(rings))
+    if geom_type == 6:        # MultiPolygon
+        count = struct.unpack_from(endian + "I", data, 5)[0]
+        offset = 9
+        parts = []
+        for _ in range(count):
+            size = _wkb_size(data, offset)
+            parts.append(_closed_ring_wkb(data[offset:offset + size]))
+            offset += size
+        return (data[:5] + struct.pack(endian + "I", count)
+                + b"".join(parts))
+    return data               # points and lines have no rings
+
+
+def _wkb_size(data, offset):
+    """The byte length of the WKB geometry starting at *offset*."""
+    import struct
+
+    endian = "<" if data[offset] == 1 else ">"
+    geom_type = struct.unpack_from(endian + "I", data, offset + 1)[0]
+    if geom_type == 1:        # Point
+        return 21
+    if geom_type == 2:        # LineString
+        npoints = struct.unpack_from(endian + "I", data, offset + 5)[0]
+        return 9 + 16 * npoints
+    if geom_type == 3:        # Polygon
+        nrings = struct.unpack_from(endian + "I", data, offset + 5)[0]
+        pos = offset + 9
+        for _ in range(nrings):
+            npoints = struct.unpack_from(endian + "I", data, pos)[0]
+            pos += 4 + 16 * npoints
+        return pos - offset
+    if geom_type == 6:        # MultiPolygon
+        count = struct.unpack_from(endian + "I", data, offset + 5)[0]
+        pos = offset + 9
+        for _ in range(count):
+            pos += _wkb_size(data, pos)
+        return pos - offset
+    raise ValueError(f"unsupported WKB geometry type {geom_type}")
+
+
+def _read_shapefile_lenient(path):
+    """Read a shapefile whose open ring ``gpd.read_file`` refuses.
+
+    The attributes are read without geometry (so the bad ring never reaches
+    GEOS), the raw WKB is read through GDAL (which tolerates the open ring),
+    and the rings are closed before shapely builds the geometries.
+    """
+    import geopandas as gpd
+    import pyogrio
+    from shapely import from_wkb
+
+    attrs = gpd.read_file(path, read_geometry=False)
+    _meta, _fids, geometry = pyogrio.raw.read(str(path))
+    closed = [from_wkb(_closed_ring_wkb(wkb)) for wkb in geometry]
+    crs = pyogrio.read_info(str(path)).get("crs")
+    return gpd.GeoDataFrame(attrs, geometry=closed, crs=crs)
+
+
 def default_data_dir() -> Path:
     """Locate data/ both from a source checkout and a PyInstaller bundle."""
     if getattr(sys, "frozen", False):
@@ -344,7 +464,11 @@ class LayerStore:
                 pass
         import geopandas as gpd
 
-        gdf = gpd.read_file(path)
+        try:
+            gdf = gpd.read_file(path)
+            gdf = gdf.set_geometry(gdf.geometry.map(_close_rings))
+        except Exception:  # noqa: BLE001 - an open ring stops the read; repair
+            gdf = _read_shapefile_lenient(path)
         gdf.columns = [c.lower() for c in gdf.columns]
         keep = [c for c in gdf.columns if c in _KEEP_COLUMNS]
         gdf = gdf[keep]

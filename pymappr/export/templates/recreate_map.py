@@ -127,6 +127,31 @@ def extract_archive(zip_path, folder, wanted):
     return folder
 
 
+def close_rings(geometry):
+    """Close any open ring (first point repeated), which GEOS refuses to use.
+
+    Natural Earth is clean, but a downloaded file with a broken ring would
+    otherwise stop the whole map; closing rings here keeps it drawing."""
+    kind = getattr(geometry, "geom_type", None)
+    if kind == "Polygon":
+        if all(r.is_closed for r in (geometry.exterior, *geometry.interiors)):
+            return geometry
+        from shapely.geometry import Polygon
+
+        rings = []
+        for ring in (geometry.exterior, *geometry.interiors):
+            coords = list(ring.coords)
+            if coords and coords[0] != coords[-1]:
+                coords.append(coords[0])
+            rings.append(coords)
+        return Polygon(rings[0], rings[1:])
+    if kind == "MultiPolygon":
+        from shapely.geometry import MultiPolygon
+
+        return MultiPolygon([close_rings(p) for p in geometry.geoms])
+    return geometry
+
+
 def load_natural_earth(name, category, scale, member=None):
     """Load a Natural Earth vector layer, downloading it if needed."""
     zip_path = download_archive(scale, category, name)
@@ -134,6 +159,7 @@ def load_natural_earth(name, category, scale, member=None):
     shp = f"{member or stem}.shp"
     folder = extract_archive(zip_path, zip_path.parent / stem, shp)
     gdf = gpd.read_file(folder / shp)
+    gdf["geometry"] = gdf.geometry.map(close_rings)
     gdf.columns = [c.lower() for c in gdf.columns]
     return gdf
 
@@ -223,6 +249,34 @@ def proj_forward(lons, lats, clamp=True):
     return forward_into(MAP_CRS, PROJ, lons, lats, clamp)
 
 
+def pole_cap_shell(lon0, lat0, radius, north):
+    """The boundary of a cap enclosing a pole: a dome traced by longitude,
+    closed along the pole. Sorting the traced ring by longitude instead
+    leaves a wedge over the pole's meridian that clips borders away."""
+    lons = lon0 + np.linspace(-180.0, 180.0, 361)
+    phi0, r = np.radians(lat0), np.radians(radius)
+    dlon = np.radians(lons - lon0)
+    a = np.sin(phi0)
+    b = np.cos(phi0) * np.cos(dlon)
+    c = np.cos(r)
+    magnitude = np.hypot(a, b)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        beta = np.arccos(np.clip(c / magnitude, -1.0, 1.0))
+    alpha = np.arctan2(a, b)
+    half = np.pi / 2.0
+    pole = half if north else -half
+    boundary = []
+    for plus, minus in zip(alpha + beta, alpha - beta):
+        valid = [p for p in (plus, minus)
+                 if -half - 1e-9 <= p <= half + 1e-9]
+        boundary.append(pole if not valid else np.clip(
+            (min if north else max)(valid), -half, half))
+    shell = list(zip(lons, np.degrees(boundary)))
+    top = 90.0 if north else -90.0
+    shell += [(lon0 + 180.0, top), (lon0 - 180.0, top)]
+    return shell
+
+
 def cap_polygon(lon0, lat0, radius):
     """A spherical cap (a lon/lat polygon), such as an orthographic globe's
     near hemisphere, with +/-360 copies so a cap crossing the antimeridian
@@ -231,23 +285,18 @@ def cap_polygon(lon0, lat0, radius):
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
 
-    az = np.linspace(0.0, 2.0 * np.pi, 181)
-    phi0, r = np.radians(lat0), np.radians(radius)
-    lat = np.arcsin(np.sin(phi0) * np.cos(r)
-                    + np.cos(phi0) * np.sin(r) * np.cos(az))
-    dlon = np.arctan2(np.sin(az) * np.sin(r) * np.cos(phi0),
-                      np.cos(r) - np.sin(phi0) * np.sin(lat))
-    lon, lat = lon0 + np.degrees(dlon), np.degrees(lat)
     if lat0 + radius >= 90.0:      # cap encloses the north pole
-        order = np.argsort(lon)
-        shell = list(zip(lon[order], lat[order]))
-        shell += [(lon0 + 180.0, 90.0), (lon0 - 180.0, 90.0)]
+        shell = pole_cap_shell(lon0, lat0, radius, north=True)
     elif lat0 - radius <= -90.0:   # ... or the south pole
-        order = np.argsort(lon)
-        shell = list(zip(lon[order], lat[order]))
-        shell += [(lon0 + 180.0, -90.0), (lon0 - 180.0, -90.0)]
+        shell = pole_cap_shell(lon0, lat0, radius, north=False)
     else:
-        shell = list(zip(lon, lat))
+        az = np.linspace(0.0, 2.0 * np.pi, 181)
+        phi0, r = np.radians(lat0), np.radians(radius)
+        lat = np.arcsin(np.sin(phi0) * np.cos(r)
+                        + np.cos(phi0) * np.sin(r) * np.cos(az))
+        dlon = np.arctan2(np.sin(az) * np.sin(r) * np.cos(phi0),
+                          np.cos(r) - np.sin(phi0) * np.sin(lat))
+        shell = list(zip(lon0 + np.degrees(dlon), np.degrees(lat)))
     cap = Polygon(shell).buffer(0)
     return unary_union([affinity.translate(cap, xoff=off)
                         for off in (-360.0, 0.0, 360.0)])

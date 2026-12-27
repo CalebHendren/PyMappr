@@ -19,7 +19,7 @@ PROJECTION_DEFS = {
     "Robinson": ("+proj=robin +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
     "Mollweide": ("+proj=moll +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
     "Natural Earth": ("+proj=natearth +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
-    "Winkel Tripel": ("+proj=wintri +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
+    "Winkel Tripel": ("+proj=wintri +lat_1=50.4597762522 +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
 }
 
 
@@ -445,20 +445,54 @@ def _cap_clip(lon_0: float, lat_0: float,
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
 
-    lons, lats = _cap_ring(lon_0, lat_0, radius)
-    if lat_0 + radius >= 90.0:  # cap encloses the north pole
-        order = np.argsort(lons)
-        shell = list(zip(lons[order], lats[order]))
-        shell += [(lon_0 + 180.0, 90.0), (lon_0 - 180.0, 90.0)]
-    elif lat_0 - radius <= -90.0:  # ... the south pole
-        order = np.argsort(lons)
-        shell = list(zip(lons[order], lats[order]))
-        shell += [(lon_0 + 180.0, -90.0), (lon_0 - 180.0, -90.0)]
-    else:  # a closed ring away from both poles
+    if lat_0 + radius >= 90.0:      # cap encloses the north pole
+        shell = _pole_cap_shell(lon_0, lat_0, radius, north=True)
+    elif lat_0 - radius <= -90.0:   # ... the south pole
+        shell = _pole_cap_shell(lon_0, lat_0, radius, north=False)
+    else:                           # a closed ring away from both poles
+        lons, lats = _cap_ring(lon_0, lat_0, radius)
         shell = list(zip(lons, lats))
     cap = Polygon(shell).buffer(0)  # heal numerical self-touches
     return unary_union([affinity.translate(cap, xoff=off)
                         for off in (-360.0, 0.0, 360.0)])
+
+
+def _pole_cap_shell(lon_0: float, lat_0: float, radius: float,
+                    north: bool) -> list:
+    """The boundary of a cap that encloses a pole, as a lon/lat ring.
+
+    Such a cap is a "dome": for every longitude the boundary is the one
+    solution of the small-circle equation that lies in [-90, 90], and the
+    ring is closed along the pole itself. Sorting the traced ring by
+    longitude instead leaves a wedge over the pole's meridian that clips
+    away features the cap keeps - the globe lost a strip of borders
+    whenever its edge touched a pole.
+    """
+    phi0 = np.radians(lat_0)
+    r = np.radians(radius)
+    lons = lon_0 + np.linspace(-180.0, 180.0, 361)
+    dlon = np.radians(lons - lon_0)
+    a = np.sin(phi0)
+    b = np.cos(phi0) * np.cos(dlon)
+    c = np.cos(r)
+    magnitude = np.hypot(a, b)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        beta = np.arccos(np.clip(c / magnitude, -1.0, 1.0))
+    alpha = np.arctan2(a, b)
+    half = np.pi / 2.0
+    pole = half if north else -half
+    boundary = []
+    for plus, minus in zip(alpha + beta, alpha - beta):
+        # A solution outside [-90, 90] is the antipodal twin of the boundary
+        # point at longitude lon + 180: not on the cap at this longitude.
+        valid = [p for p in (plus, minus)
+                 if -half - 1e-9 <= p <= half + 1e-9]
+        boundary.append(pole if not valid else np.clip(
+            (min if north else max)(valid), -half, half))
+    shell = list(zip(lons, np.degrees(boundary)))
+    top = 90.0 if north else -90.0
+    shell += [(lon_0 + 180.0, top), (lon_0 - 180.0, top)]
+    return shell
 
 
 @lru_cache(maxsize=16)

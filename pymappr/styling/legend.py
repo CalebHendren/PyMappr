@@ -253,9 +253,18 @@ def legend_counts(frame: pd.DataFrame, color_key: str | None,
                 counts[(tag, value)] = int(n)
     if (color_key and symbol_key and color_key in frame.columns
             and symbol_key in frame.columns):
-        pairs = frame[[color_key, symbol_key]].fillna("")
-        for (cval, sval), n in pairs.value_counts().items():
-            counts[("pair", cval, sval)] = int(n)
+        if color_key == symbol_key:
+            # One column for both: every pair is (value, value), so the leaf
+            # counts are the column's own. Selecting the column twice
+            # ("frame[[key, key]]") makes a duplicate-column frame whose
+            # value_counts raises "Grouper ... not 1-dimensional".
+            for (tag, value), n in counts.items():
+                if tag == "color":
+                    counts[("pair", value, value)] = n
+        else:
+            pairs = frame[[color_key, symbol_key]].fillna("")
+            for (cval, sval), n in pairs.value_counts().items():
+                counts[("pair", cval, sval)] = int(n)
     return counts
 
 

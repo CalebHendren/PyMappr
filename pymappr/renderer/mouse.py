@@ -153,6 +153,28 @@ class MouseMixin:
         elif self._toolbar_panning():
             self._pan_press(event)
 
+    def _on_pick_event(self, event) -> None:
+        """A left-click on a data point shows the record it came from, unless
+        the press began a drag (pan, globe spin, overlay) or a toolbar tool
+        (pan/zoom) is active."""
+        if self._point_pick_callback is None:
+            return
+        mouse = getattr(event, "mouseevent", None)
+        if mouse is None or mouse.button != 1:
+            return
+        if self._toolbar_busy():
+            return
+        for drag in ("_globe_drag", "_pan_drag", "_scale_bar_drag",
+                     "_legend_drag", "_label_drag", "_inset_drag"):
+            if getattr(self, drag, None) is not None:
+                return
+        records = getattr(event.artist, "_pym_records", None)
+        ind = getattr(event, "ind", None)
+        if not records or ind is None or len(ind) == 0:
+            return
+        record = records[int(ind[0]) % len(records)]
+        self._point_pick_callback(record)
+
     def _globe_disk_px(self) -> float:
         """The globe disk's diameter on screen, in pixels."""
         ext = self.ax.get_window_extent()

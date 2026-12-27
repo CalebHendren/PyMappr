@@ -103,9 +103,11 @@ EXTRA_LAYERS = [
      None,
      "Conservation International Biodiversity Hotspots (2016.1), CC-BY"),
     ("marine_ecoregions",
+     # WWF's own copy of the MEOW_FINAL archive (meow_ecos.shp); the
+     # ArcGIS Hub export answers HTTP 500.
      ("direct",
-      "https://hub.arcgis.com/api/download/v1/items/"
-      "903c3ae05b264c00a3b5e58a4561b7e6/shapefile?redirect=true&layers=0"),
+      "https://files.worldwildlife.org/wwfcmsprod/files/Publication/file/"
+      "7gger8mmke_MEOW_FINAL.zip"),
      None,
      "WWF/TNC Marine Ecoregions of the World (MEOW), CC-BY 4.0"),
 ]
