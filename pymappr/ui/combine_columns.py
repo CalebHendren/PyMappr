@@ -10,6 +10,9 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from pymappr.ui import theme
+from pymappr.ui.controls import form_row, group, note
+from pymappr.ui.dialog import Dialog
 
 _GENUS_NAMES = ("genus",)
 _SPECIES_NAMES = ("species", "specific epithet", "specificepithet",
@@ -31,7 +34,7 @@ def default_columns(labels: list[str]) -> list[str]:
     return labels[-2:]
 
 
-class CombineColumnsDialog(tk.Toplevel):
+class CombineColumnsDialog(Dialog):
     """``self.result`` is ``(labels, separator)``, or None when cancelled.
 
     *preview(labels, separator)* returns the first row's joined value, shown
@@ -39,50 +42,35 @@ class CombineColumnsDialog(tk.Toplevel):
     """
 
     def __init__(self, master, labels: list[str], preview):
-        super().__init__(master)
-        self.title("Combine columns")
-        self.transient(master)
-        self.resizable(False, False)
+        super().__init__(master, "Combine Columns")
         self.result: tuple[list[str], str] | None = None
         self._labels = list(labels)
         self._preview = preview
 
-        body = ttk.Frame(self, padding=12)
-        body.pack(fill="both", expand=True)
-        ttk.Label(body, text="Join these name columns, in this order:").pack(
-            anchor="w")
+        card = group(self.body, "Join these name columns, in this order",
+                     padx=0, pady=0)
         self._vars = {}
         ticked = default_columns(self._labels)
         for label in self._labels:
             var = tk.BooleanVar(value=label in ticked)
-            ttk.Checkbutton(body, text=label, variable=var,
-                            command=self._update).pack(anchor="w", padx=(8, 0))
+            ttk.Checkbutton(card, text=label, variable=var,
+                            command=self._update).pack(anchor="w")
             self._vars[label] = var
 
-        row = ttk.Frame(body)
-        row.pack(fill="x", pady=(8, 0))
-        ttk.Label(row, text="Separator:").pack(side="left")
+        row = form_row(card, "Separator:")
         self._separator_var = tk.StringVar(value=" ")
         entry = ttk.Entry(row, textvariable=self._separator_var, width=6)
-        entry.pack(side="left", padx=(6, 0))
+        entry.pack(side="right")
         entry.bind("<KeyRelease>", lambda _e: self._update())
 
-        self._example = ttk.Label(body, text="", foreground="#666666")
-        self._example.pack(anchor="w", pady=(8, 0))
-
-        buttons = ttk.Frame(body)
-        buttons.pack(fill="x", pady=(10, 0))
-        ttk.Button(buttons, text="Cancel", command=self.destroy).pack(
-            side="right", padx=(6, 0))
-        self._ok = ttk.Button(buttons, text="Add column", command=self._accept)
-        self._ok.pack(side="right")
-
+        self._example = note(self.body, padx=theme.px(4),
+                             pady=(theme.px(8), 0))
+        self._ok = self.buttons(default=("Add Column", self._accept),
+                                cancel=("Cancel", self.destroy))
         self.bind("<Return>", lambda _e: self._accept())
-        self.bind("<Escape>", lambda _e: self.destroy())
         self._update()
-        self.grab_set()
-        self.wait_visibility()
-        self.focus_set()
+        self.present()
+        self.hold()
 
     def _chosen(self) -> list[str]:
         return [label for label in self._labels if self._vars[label].get()]

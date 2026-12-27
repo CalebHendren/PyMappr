@@ -12,6 +12,10 @@ import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from pymappr.ui import theme
+from pymappr.ui.controls import form_row, group
+from pymappr.ui.dialog import Dialog
+
 # (label, short format key, default extension). The key is what the
 # renderer dispatches on; the extension seeds the save dialog.
 FORMATS = [
@@ -54,49 +58,39 @@ def parse_print_width(text: str) -> float | None:
     return value
 
 
-class SaveImageDialog(tk.Toplevel):
+class SaveImageDialog(Dialog):
     """Choose format + resolution/DPI, then write the map to disk."""
 
     def __init__(self, master, app):
-        super().__init__(master)
+        super().__init__(master, "Save Map As")
         self.app = app
-        self.title("Save map as")
-        self.transient(master)
-        self.resizable(False, False)
 
         self._labels = [label for label, _key, _ext in FORMATS]
         self._by_label = {label: (key, ext)
                           for label, key, ext in FORMATS}
 
-        body = ttk.Frame(self, padding=12)
-        body.pack(fill="both", expand=True)
+        card = group(self.body, padx=0, pady=0)
 
-        row = ttk.Frame(body)
-        row.pack(fill="x", pady=3)
-        ttk.Label(row, text="Format:", width=12).pack(side="left")
+        row = form_row(card, "Format:")
         self._format_var = tk.StringVar(value=self._labels[0])
         format_box = ttk.Combobox(row, textvariable=self._format_var,
                                   state="readonly", values=self._labels,
-                                  width=18)
+                                  width=30)
         format_box.pack(side="right")
         format_box.bind("<<ComboboxSelected>>",
                         lambda _e: self._update_resolution())
 
-        row = ttk.Frame(body)
-        row.pack(fill="x", pady=3)
-        ttk.Label(row, text="DPI:", width=12).pack(side="left")
+        row = form_row(card, "DPI:")
         stored = str(self.app.panel.dpi_var.get()) or "200"
         self._dpi_var = tk.StringVar(value=stored)
         dpi_box = ttk.Combobox(row, textvariable=self._dpi_var,
-                               values=DPI_CHOICES, width=18)
+                               values=DPI_CHOICES, width=30)
         dpi_box.pack(side="right")
         dpi_box.bind("<<ComboboxSelected>>",
                      lambda _e: self._update_resolution())
         dpi_box.bind("<KeyRelease>", lambda _e: self._update_resolution())
 
-        row = ttk.Frame(body)
-        row.pack(fill="x", pady=3)
-        ttk.Label(row, text="Print width:", width=12).pack(side="left")
+        row = form_row(card, "Print width:")
         self._width_var = tk.StringVar(
             value=str(self.app.panel.export_width_var.get()) or AS_ON_SCREEN)
         width_box = ttk.Combobox(row, textvariable=self._width_var,
@@ -106,22 +100,15 @@ class SaveImageDialog(tk.Toplevel):
                        lambda _e: self._update_resolution())
         width_box.bind("<KeyRelease>", lambda _e: self._update_resolution())
 
-        row = ttk.Frame(body)
-        row.pack(fill="x", pady=3)
-        ttk.Label(row, text="Resolution:", width=12).pack(side="left")
-        self._resolution = ttk.Label(row, text="", foreground="#666666")
-        self._resolution.pack(side="right")
+        row = form_row(card, "Resolution:")
+        self._resolution = ttk.Label(row, text="", style="Secondary.TLabel")
+        self._resolution.pack(side="right", padx=(theme.px(24), 0))
 
-        buttons = ttk.Frame(body)
-        buttons.pack(fill="x", pady=(10, 0))
-        ttk.Button(buttons, text="Save\N{HORIZONTAL ELLIPSIS}",
-                   command=self._save).pack(side="right")
-        ttk.Button(buttons, text="Cancel",
-                   command=self.destroy).pack(side="right", padx=(0, 6))
-
-        self.bind("<Escape>", lambda _e: self.destroy())
+        self.buttons(default=("Save\N{HORIZONTAL ELLIPSIS}", self._save),
+                     cancel=("Cancel", self.destroy))
+        self.bind("<Return>", lambda _e: self._save())
         self._update_resolution()
-        self.update_idletasks()
+        self.present()
         self.grab_set()
 
     # ------------------------------------------------------------- helpers

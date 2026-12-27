@@ -71,7 +71,7 @@ GROUP_SWATCHES = {"Circle": "circle",
 FONT_FAMILIES = {"Default": "", "Sans-serif": "sans-serif",
                  "Serif": "serif", "Monospace": "monospace"}
 
-TITLE_ALIGNMENTS = {"Left": "left", "Centre": "center", "Right": "right"}
+TITLE_ALIGNMENTS = {"Left": "left", "Center": "center", "Right": "right"}
 
 
 @dataclass

@@ -4,7 +4,7 @@ presets, the legend options and the legend editor."""
 from __future__ import annotations
 
 import dataclasses
-from tkinter import messagebox, simpledialog
+from tkinter import messagebox
 
 from pymappr.files import presets
 from pymappr.styling.layout import (
@@ -14,6 +14,7 @@ from pymappr.styling.legend import (
     ENTRY_ORDERS, PUBLICATION_LEGEND, LegendOptions)
 from pymappr.styling.styles import (
     BLACK_AND_WHITE_NAME, PUBLICATION_POINT_EDGE)
+from pymappr.ui import simpledialog
 from pymappr.ui.control_panel import name_for
 from pymappr.ui.legend_editor import LegendEditorDialog
 from pymappr.ui.save_image import JOURNAL_PAGE_WIDTH

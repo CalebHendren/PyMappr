@@ -109,6 +109,13 @@ if sys.platform == "darwin":
     app = BUNDLE(
         coll,
         name="PyMappr.app",
+        # PyInstaller turns the .ico into an .icns with Pillow.
+        icon=str(ICON),
         bundle_identifier="com.calebhendren.pymappr",
         version=VERSION,
+        info_plist={
+            # Without this macOS may hold the app to the light appearance.
+            "NSRequiresAquaSystemAppearance": False,
+            "NSHighResolutionCapable": True,
+        },
     )

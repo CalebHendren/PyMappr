@@ -120,7 +120,7 @@ def test_presets_come_first_on_the_data_tab(panel):
     assert _sections(panel, "Data")[0] == "Presets"
     texts = [w.cget("text") for w in _tab_widgets(panel, "Data")
              if isinstance(w, ttk.Button)]
-    assert texts[:3] == ["Apply", "Save current as\N{HORIZONTAL ELLIPSIS}",
+    assert texts[:3] == ["Apply", "Save Current As\N{HORIZONTAL ELLIPSIS}",
                          "Delete"]
 
 

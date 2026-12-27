@@ -359,7 +359,7 @@ class DatasetsMixin:
                 f"{entry.symbol_by}\N{RIGHT DOUBLE QUOTATION MARK} does not "
                 f"nest inside \N{LEFT DOUBLE QUOTATION MARK}"
                 f"{entry.color_by}\N{RIGHT DOUBLE QUOTATION MARK}, so each "
-                "shape is listed under the first colour it appears in. Set "
+                "shape is listed under the first color it appears in. Set "
                 "Hierarchy to Auto for two independent keys.")
             return True
         return False

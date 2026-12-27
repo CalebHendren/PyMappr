@@ -18,6 +18,9 @@ from typing import Callable
 import pandas as pd
 
 from pymappr.files.data_loader import ColumnMapping, guess_mapping
+from pymappr.ui import theme
+from pymappr.ui.controls import form_row, group, hide_when_idle, note
+from pymappr.ui.dialog import Dialog
 
 _UNSET = "(choose\N{HORIZONTAL ELLIPSIS})"
 PREVIEW_ROWS = 8
@@ -28,7 +31,7 @@ PREVIEW_ROWS = 8
 Reread = Callable[[bool, "str | None"], pd.DataFrame]
 
 
-class ColumnMapperDialog(tk.Toplevel):
+class ColumnMapperDialog(Dialog):
     """Returns the chosen mapping in ``self.result`` (None if cancelled)
     and the frame it applies to in ``self.frame`` (it changes when the
     header checkbox or worksheet selection is toggled)."""
@@ -36,10 +39,7 @@ class ColumnMapperDialog(tk.Toplevel):
     def __init__(self, master, frame: pd.DataFrame, guess: ColumnMapping,
                  reread: Reread | None = None, headers: bool = True,
                  sheets: list[str] | None = None):
-        super().__init__(master)
-        self.title("Choose columns")
-        self.resizable(False, False)
-        self.transient(master)
+        super().__init__(master, "Choose Columns")
         self.result: ColumnMapping | None = None
         self.frame = frame
         self._reread = reread
@@ -47,18 +47,17 @@ class ColumnMapperDialog(tk.Toplevel):
         self._coord_vars: dict[str, tk.StringVar] = {}
         self._name_vars: dict[str, tk.BooleanVar] = {}
 
-        body = ttk.Frame(self, padding=12)
-        body.pack(fill="both", expand=True)
+        def section(title: str) -> ttk.LabelFrame:
+            return group(self.body, title, padx=0, pady=(0, theme.px(12)))
 
+        source = section("File")
         if sheets and len(sheets) > 1:
-            row = ttk.Frame(body)
-            row.pack(fill="x", pady=(0, 6))
-            ttk.Label(row, text="Worksheet:").pack(side="left")
+            row = form_row(source, "Worksheet:")
             self._sheet_var = tk.StringVar(value=sheets[0])
             box = ttk.Combobox(row, textvariable=self._sheet_var,
                                values=list(sheets), state="readonly",
                                width=28)
-            box.pack(side="left", padx=(6, 0))
+            box.pack(side="right")
             box.bind("<<ComboboxSelected>>", lambda _e: self._reload())
         else:
             self._sheet_var = None
@@ -69,55 +68,44 @@ class ColumnMapperDialog(tk.Toplevel):
         self._frame_headers = headers
         self._frame_sheet = self._sheet_var.get() if self._sheet_var else None
         check = ttk.Checkbutton(
-            body, text="First row contains column headers",
+            source, text="First row contains column headers",
             variable=self._headers_var, command=self._reload)
         check.pack(anchor="w")
         if reread is None:
             check.state(["disabled"])
-        ttk.Label(body, text="(untick if the first row is data that "
-                             "should be plotted)",
-                  foreground="#666666").pack(anchor="w", pady=(0, 6))
+        note(source, "Untick if the first row is data that should be "
+                     "plotted.")
 
-        ttk.Label(body, text="Select the coordinate columns (required):",
-                  font=("", 9, "bold")).pack(anchor="w")
-        self._picker = ttk.Frame(body)
-        self._picker.pack(fill="x", pady=(3, 0))
-
-        ttk.Label(body, text="Select the name columns (for grouping and "
-                             "the legend):", font=("", 9, "bold")).pack(
-            anchor="w", pady=(10, 0))
-        self._names_frame = ttk.Frame(body)
-        self._names_frame.pack(fill="x", pady=(3, 0))
+        self._picker = section("Coordinate columns (required)")
+        names = section("Name columns, for grouping and the legend")
+        self._names_frame = ttk.Frame(names)
+        self._names_frame.pack(fill="x")
 
         self._use_headers_var = tk.BooleanVar(value=True)
+        ttk.Separator(names, orient="horizontal").pack(fill="x",
+                                                       pady=theme.px(6))
         self._use_headers_check = ttk.Checkbutton(
-            body, text="Use the column headers as name labels\n"
-                       "(instead of Name 1, Name 2, Name 3, "
-                       "\N{HORIZONTAL ELLIPSIS})",
+            names, text="Use the column headers as name labels",
             variable=self._use_headers_var)
-        self._use_headers_check.pack(anchor="w", pady=(6, 0))
+        self._use_headers_check.pack(anchor="w")
+        note(names, "Otherwise they are called Name 1, Name 2, Name 3, "
+                    "\N{HORIZONTAL ELLIPSIS}")
 
-        ttk.Label(body, text="File preview:").pack(anchor="w", pady=(12, 3))
-        self._preview = ttk.Frame(body)
+        ttk.Label(self.body, text="Preview", style="Headline.TLabel").pack(
+            anchor="w", padx=theme.px(4), pady=(0, theme.px(4)))
+        self._preview = ttk.Frame(self.body)
         self._preview.pack(fill="both", expand=True)
 
-        self._error = ttk.Label(body, text="", foreground="#b00020")
-        self._error.pack(anchor="w", pady=(6, 0))
-
-        buttons = ttk.Frame(body)
-        buttons.pack(fill="x", pady=(10, 0))
-        ttk.Button(buttons, text="Cancel", command=self._cancel).pack(
-            side="right", padx=(6, 0))
-        ttk.Button(buttons, text="Import", command=self._accept).pack(
-            side="right")
+        self._error = note(self.body, style="Error.TLabel",
+                           pady=(theme.px(6), 0))
+        self.buttons(default=("Import", self._accept),
+                     cancel=("Cancel", self._cancel))
 
         self._populate(frame, guess)
 
         self.bind("<Return>", lambda _e: self._accept())
-        self.bind("<Escape>", lambda _e: self._cancel())
-        self.grab_set()
-        self.wait_visibility()
-        self.focus_set()
+        self.present()
+        self.hold()
 
     # ------------------------------------------------------------- internal
 
@@ -148,16 +136,13 @@ class ColumnMapperDialog(tk.Toplevel):
         for child in self._picker.winfo_children():
             child.destroy()
         self._coord_vars = {}
-        for row, (label, key, initial) in enumerate([
+        for label, key, initial in (
                 ("Latitude", "latitude", guess.latitude),
-                ("Longitude", "longitude", guess.longitude)]):
-            ttk.Label(self._picker, text=label + ":").grid(
-                row=row, column=0, sticky="w", pady=3, padx=(0, 8))
+                ("Longitude", "longitude", guess.longitude)):
+            line = form_row(self._picker, label + ":")
             var = tk.StringVar(value=initial or _UNSET)
-            ttk.Combobox(self._picker, textvariable=var,
-                         values=self._columns, state="readonly",
-                         width=28).grid(row=row, column=1, sticky="ew",
-                                        pady=3)
+            ttk.Combobox(line, textvariable=var, values=self._columns,
+                         state="readonly", width=28).pack(side="right")
             self._coord_vars[key] = var
 
         for child in self._names_frame.winfo_children():
@@ -167,7 +152,8 @@ class ColumnMapperDialog(tk.Toplevel):
         for i, col in enumerate(self._columns):
             var = tk.BooleanVar(value=col in guessed_names)
             ttk.Checkbutton(self._names_frame, text=col, variable=var).grid(
-                row=i // 2, column=i % 2, sticky="w", padx=(0, 12))
+                row=i // 2, column=i % 2, sticky="w",
+                padx=(0, theme.px(24)))
             self._name_vars[col] = var
 
         # Generic "Column N" headers make poor labels; prefer Name 1, 2...
@@ -182,15 +168,16 @@ class ColumnMapperDialog(tk.Toplevel):
                             show="headings",
                             height=max(min(PREVIEW_ROWS, len(frame)), 1))
         for col in self._columns:
-            tree.heading(col, text=col)
-            tree.column(col, width=110, stretch=False)
+            tree.heading(col, text=col, anchor="w")
+            tree.column(col, width=theme.px(110), stretch=False)
         for _, row in frame.head(PREVIEW_ROWS).iterrows():
             tree.insert("", "end", values=[str(v) for v in row])
         xscroll = ttk.Scrollbar(self._preview, orient="horizontal",
                                 command=tree.xview)
-        tree.configure(xscrollcommand=xscroll.set)
         tree.pack(fill="x")
-        xscroll.pack(fill="x")
+        tree.configure(xscrollcommand=hide_when_idle(xscroll, fill="x"))
+        # These widgets are new since the dialog was dressed.
+        theme.dress(self.body)
 
     def _accept(self) -> None:
         lat = self._coord_vars["latitude"].get()

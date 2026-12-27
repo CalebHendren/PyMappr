@@ -6,10 +6,11 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
-from tkinter import filedialog, messagebox, simpledialog
+from tkinter import filedialog, messagebox
 
 from pymappr.files import projects
 from pymappr.files.projects import PROJECT_EXTENSION
+from pymappr.ui import simpledialog
 from pymappr.ui.projects_dialog import ProjectsDialog
 
 UNTITLED = "Untitled"

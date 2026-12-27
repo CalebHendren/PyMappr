@@ -1,48 +1,39 @@
 """The plain widgets every tab is built from: scrollable tabs,
 sections, and labelled rows of combo boxes, spinboxes, entries and
-colour swatches."""
+colour wells."""
 
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import colorchooser, ttk
+from tkinter import ttk
 
+from pymappr.ui import theme
 from pymappr.ui.control_panel.tables import PANEL_WIDTH, TYPING_PAUSE_MS
+from pymappr.ui.controls import (ColorWell, ScrollArea, button_row, form_row,
+                                 group, note)
 
 
 class WidgetsMixin:
     """Widget builders shared by every tab."""
 
     def _scroll_tab(self, title: str) -> ttk.Frame:
-        """Add a notebook tab wrapping a vertically scrollable frame."""
-        outer = ttk.Frame(self.notebook)
-        self.notebook.add(outer, text=title)
-        bg = ttk.Style().lookup("TFrame", "background") or "white"
-        canvas = tk.Canvas(outer, width=PANEL_WIDTH, highlightthickness=0,
-                           background=bg)
-        scroll = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
-        inner = ttk.Frame(canvas)
-        inner.bind(
-            "<Configure>",
-            lambda _e, c=canvas: c.configure(scrollregion=c.bbox("all")))
-        canvas.create_window((0, 0), window=inner, anchor="nw",
-                             width=PANEL_WIDTH - 18)
-        canvas.configure(yscrollcommand=scroll.set)
-        canvas.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
-        self._bind_mousewheel(canvas)
-        return inner
+        """Add a tab wrapping a vertically scrollable frame."""
+        area = ScrollArea(self.notebook, width=theme.px(PANEL_WIDTH))
+        self.notebook.add(area, text=title)
+        return area.body
 
     def _section(self, parent, title: str) -> ttk.LabelFrame:
-        frame = ttk.LabelFrame(parent, text=title, padding=(8, 4))
-        frame.pack(fill="x", padx=6, pady=4)
-        return frame
+        # The scroll bar, always there though not always seen, makes the
+        # margin at the right.
+        return group(parent, title, padx=(theme.px(12), 0))
+
+    def _note(self, parent, text: str, **pack) -> ttk.Label:
+        """Grey help text under the controls it explains."""
+        return note(parent, text, **pack)
 
     def _combo_row(self, parent, label: str, var: tk.StringVar,
                    values, command, width: int = 14) -> ttk.Combobox:
-        row = ttk.Frame(parent)
-        row.pack(fill="x", pady=2)
-        ttk.Label(row, text=label).pack(side="left")
+        row = form_row(parent, label)
         box = ttk.Combobox(row, textvariable=var, state="readonly",
                            values=list(values), width=width)
         box.pack(side="right")
@@ -61,10 +52,10 @@ class WidgetsMixin:
         Returns the body frame to put controls in.
         """
         outer = ttk.Frame(parent)
-        outer.pack(fill="x", padx=6, pady=(4, 0))
-        header = ttk.Button(outer, style="Toolbutton")
+        outer.pack(fill="x", padx=(theme.px(12), 0), pady=(theme.px(2), 0))
+        header = ttk.Button(outer, style="Disclosure.Toolbutton")
         header.pack(fill="x")
-        body = ttk.LabelFrame(outer, padding=(8, 4))
+        body = group(outer, padx=0)
         state = {"open": bool(expanded)}
 
         def render() -> None:
@@ -72,7 +63,7 @@ class WidgetsMixin:
                      else "\N{BLACK RIGHT-POINTING SMALL TRIANGLE}")
             header.config(text=f"{arrow}  {title}")
             if state["open"]:
-                body.pack(fill="x", pady=(2, 0))
+                body.pack(fill="x", pady=(theme.px(2), theme.px(8)))
             else:
                 body.pack_forget()
 
@@ -83,6 +74,32 @@ class WidgetsMixin:
         header.config(command=toggle)
         render()
         return body
+
+    def _shown_while(self, parent, var: tk.Variable, test=bool) -> ttk.Frame:
+        """A frame for the controls that only matter while *test* holds of
+        *var*'s value (the inset's settings while there is an inset). It
+        takes no room the rest of the time."""
+        place = ttk.Frame(parent)
+        place.pack(fill="x")
+        frame = ttk.Frame(place)
+
+        def update(*_args) -> None:
+            if not place.winfo_exists():
+                return
+            if test(var.get()):
+                frame.pack(fill="x")
+            else:
+                frame.pack_forget()
+                # An emptied frame keeps its last size unless told.
+                place.configure(height=1)
+
+        var.trace_add("write", update)
+        update()
+        return frame
+
+    def _buttons(self, parent, *buttons, **pack) -> list[ttk.Button]:
+        """Buttons side by side, each (title, command)."""
+        return button_row(parent, *buttons, **pack)
 
     def _after_typing(self, command, delay_ms: int = TYPING_PAUSE_MS):
         """A key handler that calls *command* once typing pauses, rather
@@ -101,9 +118,7 @@ class WidgetsMixin:
                   increment, command, width: int = 6):
         """A labelled spinbox that reports at once on an arrow click and
         once typing pauses."""
-        row = ttk.Frame(parent)
-        row.pack(fill="x", pady=2)
-        ttk.Label(row, text=label).pack(side="left")
+        row = form_row(parent, label)
         spin = ttk.Spinbox(row, from_=from_, to=to, increment=increment,
                            width=width, textvariable=var, command=command)
         spin.pack(side="right")
@@ -112,60 +127,30 @@ class WidgetsMixin:
 
     def _entry_row(self, parent, label: str, var: tk.StringVar, command,
                    width: int = 14):
-        row = ttk.Frame(parent)
-        row.pack(fill="x", pady=2)
-        ttk.Label(row, text=label).pack(side="left")
+        row = form_row(parent, label)
         entry = ttk.Entry(row, textvariable=var, width=width)
         entry.pack(side="right")
         entry.bind("<KeyRelease>", self._after_typing(command))
         return entry
 
     def _color_row(self, parent, label: str, var: tk.StringVar, command):
-        """A labelled colour swatch button opening the system colour picker.
+        """A labelled colour well opening the system colour picker.
 
         The chosen colour lives in *var* as a hex string, so it saves and
         restores with everything else.
         """
-        row = ttk.Frame(parent)
-        row.pack(fill="x", pady=2)
-        ttk.Label(row, text=label).pack(side="left")
-        button = tk.Button(row, width=4, relief="ridge",
-                           bg=var.get() or "#ffffff",
-                           activebackground=var.get() or "#ffffff")
-        button.pack(side="right")
+        row = form_row(parent, label)
+        def picked(color: str) -> None:
+            var.set(color)
+            command()
 
-        def pick() -> None:
-            _rgb, chosen = colorchooser.askcolor(
-                color=var.get() or "#ffffff", parent=self, title=label)
-            if chosen:
-                var.set(chosen)
-                button.config(bg=chosen, activebackground=chosen)
-                command()
-
-        button.config(command=pick)
-        self._color_buttons[str(var)] = button
-        return button
+        well = ColorWell(row, var.get(), picked, title=label.rstrip(":"))
+        well.pack(side="right")
+        self._color_buttons[str(var)] = well
+        return well
 
     def _named_combo(self, parent, label: str, var: tk.StringVar,
                      names: dict, command, width: int = 16):
         """A combo box over a display-name -> stored-value mapping."""
         return self._combo_row(parent, label, var, list(names), command,
                                width=width)
-
-    def _bind_mousewheel(self, canvas: tk.Canvas) -> None:
-        def on_wheel(event):
-            delta = -1 if (event.num == 4 or event.delta > 0) else 1
-            canvas.yview_scroll(delta, "units")
-
-        def bind_all(_e):
-            canvas.bind_all("<MouseWheel>", on_wheel)
-            canvas.bind_all("<Button-4>", on_wheel)
-            canvas.bind_all("<Button-5>", on_wheel)
-
-        def unbind_all(_e):
-            canvas.unbind_all("<MouseWheel>")
-            canvas.unbind_all("<Button-4>")
-            canvas.unbind_all("<Button-5>")
-
-        canvas.bind("<Enter>", bind_all)
-        canvas.bind("<Leave>", unbind_all)

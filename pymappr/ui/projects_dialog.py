@@ -10,62 +10,50 @@ disk, so the caller can keep its open project's path in step.
 from __future__ import annotations
 
 import time
-import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import messagebox, ttk
 
 from pymappr.files import projects
+from pymappr.ui import simpledialog, theme
+from pymappr.ui.controls import hide_when_idle, note
+from pymappr.ui.dialog import Dialog
 
 
-class ProjectsDialog(tk.Toplevel):
+class ProjectsDialog(Dialog):
     def __init__(self, master):
-        super().__init__(master)
-        self.title("Projects")
-        self.transient(master)
+        super().__init__(master, "Projects", resizable=(True, True))
         self.open_path: Path | None = None
         self.renamed: dict[Path, Path] = {}
         self.deleted: set[Path] = set()
         self._paths: list[Path] = []
 
-        body = ttk.Frame(self, padding=12)
-        body.pack(fill="both", expand=True)
-
-        self._folder_label = ttk.Label(body, foreground="#666666",
-                                       wraplength=460)
-        self._folder_label.pack(anchor="w", pady=(0, 6))
-
-        table = ttk.Frame(body)
+        self._folder_label = note(self.body,
+                                  pady=(0, theme.px(8)))
+        table = ttk.Frame(self.body)
         table.pack(fill="both", expand=True)
         self._tree = ttk.Treeview(table, columns=("name", "saved"),
                                   show="headings", height=10,
                                   selectmode="browse")
-        self._tree.heading("name", text="Project")
-        self._tree.heading("saved", text="Last saved")
-        self._tree.column("name", width=280)
-        self._tree.column("saved", width=150)
+        self._tree.heading("name", text="Name", anchor="w")
+        self._tree.heading("saved", text="Last Saved", anchor="w")
+        self._tree.column("name", width=theme.px(300))
+        self._tree.column("saved", width=theme.px(160))
         scroll = ttk.Scrollbar(table, orient="vertical",
                                command=self._tree.yview)
-        self._tree.configure(yscrollcommand=scroll.set)
         self._tree.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
+        self._tree.configure(yscrollcommand=hide_when_idle(
+            scroll, side="right", fill="y", before=self._tree))
         self._tree.bind("<Double-Button-1>", lambda _e: self._open())
 
-        buttons = ttk.Frame(body)
-        buttons.pack(fill="x", pady=(10, 0))
-        ttk.Button(buttons, text="Open", command=self._open).pack(
-            side="left")
-        ttk.Button(buttons, text="Rename\N{HORIZONTAL ELLIPSIS}",
-                   command=self._rename).pack(side="left", padx=(6, 0))
-        ttk.Button(buttons, text="Delete", command=self._delete).pack(
-            side="left", padx=(6, 0))
-        ttk.Button(buttons, text="Close", command=self.destroy).pack(
-            side="right")
+        self.buttons(
+            default=("Open", self._open), cancel=("Cancel", self.destroy),
+            others=(("Rename\N{HORIZONTAL ELLIPSIS}", self._rename),
+                    ("Delete", self._delete)))
+        self.bind("<Return>", lambda _e: self._open())
 
         self._refresh()
-        self.bind("<Escape>", lambda _e: self.destroy())
-        self.grab_set()
-        self.wait_visibility()
-        self._tree.focus_set()
+        self.present()
+        self.hold(self._tree)
 
     # ------------------------------------------------------------- internal
 

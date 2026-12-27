@@ -6,10 +6,11 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from pymappr.ui import theme
 from pymappr.ui.control_panel.tables import (BIODIVERSITY_ROWS, BOUNDARY_ROWS,
                                              CULTURE_ROWS, LABEL_ROWS,
-                                             PANEL_WIDTH, PHYSICAL_ROWS,
-                                             WATER_ROWS)
+                                             PHYSICAL_ROWS, WATER_ROWS)
+from pymappr.ui.controls import form_row
 
 
 class LayersTabMixin:
@@ -31,11 +32,9 @@ class LayersTabMixin:
                             command=command).pack(anchor="w")
 
     def _build_layers_tab(self, tab) -> None:
-        note = ttk.Label(
-            tab, text="Detail follows the zoom: layers draw from Natural "
-            "Earth 110m/50m/10m data as you zoom in.",
-            wraplength=PANEL_WIDTH - 40, foreground="#666666")
-        note.pack(anchor="w", padx=8, pady=(4, 0))
+        self._note(tab, "Detail follows the zoom: layers draw from Natural "
+                        "Earth 110m/50m/10m data as you zoom in.",
+                   padx=theme.px(16), pady=(theme.px(4), theme.px(6)))
 
         sec = self._section(tab, "Borders & areas")
         self._layer_rows(sec, BOUNDARY_ROWS)
@@ -50,11 +49,9 @@ class LayersTabMixin:
         self.capitals_only_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(sec, text="Capitals only", variable=self.capitals_only_var,
                         command=self.app.on_capitals_only).pack(anchor="w",
-                                                                padx=(18, 0))
-        ttk.Label(sec, text="Cities appear as you zoom in "
-                  "(biggest cities first).",
-                  wraplength=PANEL_WIDTH - 60,
-                  foreground="#666666").pack(anchor="w")
+                                                                padx=(theme.px(22), 0))
+        self._note(sec, "Cities appear as you zoom in (biggest cities "
+                        "first).")
 
         sec = self._section(tab, "Water & marine")
         ttk.Label(sec, text="Oceans:").pack(anchor="w")
@@ -66,7 +63,7 @@ class LayersTabMixin:
             ttk.Radiobutton(row, text=text, variable=self.ocean_var,
                             value=value,
                             command=self.app.on_ocean).pack(side="left",
-                                                            padx=(0, 8))
+                                                            padx=(0, theme.px(10)))
         self.bathymetry_var = tk.BooleanVar(value=False)
         self._check(sec, "Bathymetry (ocean depth, slower)",
                     self.bathymetry_var, self.app.on_bathymetry)
@@ -85,7 +82,7 @@ class LayersTabMixin:
             ttk.Radiobutton(row, text=text, variable=self.lake_fill_var,
                             value=value,
                             command=self.app.on_lake_fill).pack(side="left",
-                                                                padx=(0, 8))
+                                                                padx=(0, theme.px(10)))
         self._layer_rows(sec, WATER_ROWS)
 
         sec = self._section(tab, "Physical features")
@@ -98,9 +95,7 @@ class LayersTabMixin:
         self._layer_rows(sec, BIODIVERSITY_ROWS)
 
         sec = self._section(tab, "Lines")
-        row = ttk.Frame(sec)
-        row.pack(fill="x")
-        ttk.Label(row, text="Line thickness:").pack(side="left")
+        row = form_row(sec, "Line thickness:")
         self._lw_label = ttk.Label(row, text="1.0")
         self._lw_label.pack(side="right")
         self.line_width_var = tk.DoubleVar(value=1.0)
@@ -118,12 +113,9 @@ class LayersTabMixin:
                             command=lambda k=key: self.app.on_label(k)).pack(
                 anchor="w")
             self.label_vars[key] = var
-        ttk.Separator(sec, orient="horizontal").pack(fill="x", pady=4)
+        ttk.Separator(sec, orient="horizontal").pack(fill="x", pady=theme.px(6))
         self.label_drag_var = tk.BooleanVar(value=False)
         self._check(sec, "Allow dragging labels",
                     self.label_drag_var, self.app.on_label_drag_toggle)
-        ttk.Label(
-            sec, text="Drag any label to reposition it; right-click to "
-            "snap it back.",
-            wraplength=PANEL_WIDTH - 60,
-            foreground="#666666").pack(anchor="w")
+        self._note(sec, "Drag any label to reposition it; right-click to "
+                        "snap it back.")

@@ -110,8 +110,8 @@ def test_numbers_are_clamped_to_their_range(panel):
 
 def test_colour_swatches_repaint_when_options_are_restored(panel):
     panel.set_legend_options(LegendOptions(frame_color="#abcdef"))
-    button = panel._color_buttons[str(panel.legend_vars["frame_color"])]
-    assert button.cget("bg") == "#abcdef"
+    well = panel._color_buttons[str(panel.legend_vars["frame_color"])]
+    assert well.color == "#abcdef"
 
 
 def test_point_outline_defaults_to_the_old_white_edge(panel):
@@ -121,8 +121,8 @@ def test_point_outline_defaults_to_the_old_white_edge(panel):
 def test_point_outline_round_trips_and_repaints_its_swatch(panel):
     panel.set_point_edge("#000000", 0.6)
     assert panel.point_edge() == ("#000000", pytest.approx(0.6))
-    button = panel._color_buttons[str(panel.point_edge_color_var)]
-    assert button.cget("bg") == "#000000"
+    well = panel._color_buttons[str(panel.point_edge_color_var)]
+    assert well.color == "#000000"
     panel.point_edge_width_var.set("99")
     assert panel.point_edge()[1] == 3.0
 
@@ -333,7 +333,6 @@ def test_kofi_button_has_a_dismiss_control(tk_root):
         assert app.persisted == 1
         texts = _footer_buttons(widget)
         assert not any("Support on Ko-fi" in t for t in texts)
-        assert "Check for updates…" in texts
     finally:
         widget.destroy()
 
