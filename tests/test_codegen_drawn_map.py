@@ -54,11 +54,13 @@ def test_python_cuts_a_regional_map_open_like_the_app(name, lon_0, lat_0):
 
 def test_r_cuts_a_regional_map_open(tmp_path):
     code = _script(make_state(map=REGION), language="R")
+    # read_sf needs tibble, which installing sf and ggplot2 no longer brings.
+    assert "read_sf(" not in code
     assert_parses_as_r(code)
     run_r_harness(tmp_path, code, """
-world <- sf::st_sf(geometry = sf::st_as_sfc(sf::st_bbox(
-  c(xmin = -180, ymin = -90, xmax = 180, ymax = 90),
-  crs = sf::st_crs("EPSG:4326"))))
+ring <- cbind(c(-180, 180, 180, -180, -180), c(-90, -90, 90, 90, -90))
+world <- sf::st_sf(geometry = sf::st_sfc(sf::st_polygon(list(ring)),
+                                         crs = "EPSG:4326"))
 drawn <- to_map_crs(world)
 stopifnot(all(sf::st_is_valid(sf::st_make_valid(drawn))))
 centre <- sf::st_transform(sf::st_sfc(sf::st_point(c(-30, 45)),

@@ -100,7 +100,8 @@ load_natural_earth <- function(name, category, scale, member = NULL) {
   shp <- if (is.null(member)) paste0(stem, ".shp") else paste0(member, ".shp")
   folder <- extract_archive(zip_path, file.path("naturalearth_cache", stem),
                             shp)
-  data <- sf::read_sf(file.path(folder, shp))
+  data <- sf::st_read(file.path(folder, shp), quiet = TRUE,
+                      stringsAsFactors = FALSE)
   names(data) <- tolower(names(data))
   data
 }
