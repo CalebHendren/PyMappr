@@ -178,9 +178,9 @@ load_points <- function(spec) {
   }
   lon <- find_column(df, spec$lon_col, LON_HINTS, "longitude")
   lat <- find_column(df, spec$lat_col, LAT_HINTS, "latitude")
-  df$`_lon` <- suppressWarnings(as.numeric(df[[lon]]))
-  df$`_lat` <- suppressWarnings(as.numeric(df[[lat]]))
-  bad <- is.na(df$`_lon`) | is.na(df$`_lat`)
+  df$`_map_lon` <- suppressWarnings(as.numeric(df[[lon]]))
+  df$`_map_lat` <- suppressWarnings(as.numeric(df[[lat]]))
+  bad <- is.na(df$`_map_lon`) | is.na(df$`_map_lat`)
   if (any(bad)) {
     message("  ", spec$name, ": skipped ", sum(bad),
             " row(s) without numeric coordinates")
@@ -239,7 +239,7 @@ load_all_points <- function() {
       marked <- df[[spec$open_col]] %in% spec$open_values
       keys[marked] <- paste0(keys[marked], OPEN_KEY_SUFFIX)
     }
-    data.frame(lon = df$`_lon`, lat = df$`_lat`, key = unname(keys))
+    data.frame(lon = df$`_map_lon`, lat = df$`_map_lat`, key = unname(keys))
   })
   merged <- do.call(rbind, frames)
   sf::st_as_sf(merged, coords = c("lon", "lat"), crs = "EPSG:4326")
@@ -256,26 +256,50 @@ cap_ring <- function(lon0, lat0, radius, n) {
   cbind(lon0 + dlon * 180 / pi, lat * 180 / pi)
 }
 
+pole_cap_coords <- function(lon0, lat0, radius, north) {
+  # The boundary of a cap enclosing a pole: a dome traced by longitude and
+  # closed along the pole. Sorting the traced ring by longitude instead
+  # leaves a wedge over the pole's meridian that clips borders away.
+  lons <- lon0 + seq(-180, 180, length.out = 361)
+  phi0 <- lat0 * pi / 180
+  r <- radius * pi / 180
+  dlon <- (lons - lon0) * pi / 180
+  a <- sin(phi0)
+  b <- cos(phi0) * cos(dlon)
+  c <- cos(r)
+  magnitude <- sqrt(a^2 + b^2)
+  beta <- acos(pmin(pmax(c / magnitude, -1), 1))
+  alpha <- atan2(a, b)
+  half <- pi / 2
+  boundary <- numeric(length(lons))
+  for (i in seq_along(lons)) {
+    cands <- c(alpha[i] + beta[i], alpha[i] - beta[i])
+    keep <- cands[cands >= -half - 1e-9 & cands <= half + 1e-9]
+    if (length(keep) == 0) {
+      boundary[i] <- if (north) half else -half
+    } else {
+      value <- if (north) min(keep) else max(keep)
+      boundary[i] <- min(max(value, -half), half)
+    }
+  }
+  top <- if (north) 90 else -90
+  rbind(cbind(lons, boundary * 180 / pi),
+        c(lon0 + 180, top), c(lon0 - 180, top),
+        c(lons[1], boundary[1] * 180 / pi))
+}
+
 cap_polygon <- function(lon0, lat0, radius) {
   # A spherical cap (a lon/lat polygon), such as an orthographic globe's
-  # near hemisphere, with +/-360 copies so a cap
-  # crossing the antimeridian still covers data stored in [-180, 180].
-  ring <- cap_ring(lon0, lat0, radius, 181)
-  lon <- ring[, 1]
-  lat <- ring[, 2]
+  # near hemisphere, with +/-360 copies so a cap crossing the antimeridian
+  # still covers data stored in [-180, 180].
   if (lat0 + radius >= 90) {          # cap encloses the north pole
-    ord <- order(lon)
-    coords <- rbind(cbind(lon[ord], lat[ord]),
-                    c(lon0 + 180, 90), c(lon0 - 180, 90),
-                    c(lon[ord][1], lat[ord][1]))
+    coords <- pole_cap_coords(lon0, lat0, radius, north = TRUE)
   } else if (lat0 - radius <= -90) {  # ... or the south pole
-    ord <- order(lon)
-    coords <- rbind(cbind(lon[ord], lat[ord]),
-                    c(lon0 + 180, -90), c(lon0 - 180, -90),
-                    c(lon[ord][1], lat[ord][1]))
+    coords <- pole_cap_coords(lon0, lat0, radius, north = FALSE)
   } else {
+    ring <- cap_ring(lon0, lat0, radius, 181)
     # sin(2 * pi) misses 0 by ~1e-14, so close the ring explicitly.
-    coords <- rbind(cbind(lon, lat), c(lon[1], lat[1]))
+    coords <- rbind(ring, ring[1, ])
   }
   base <- sf::st_polygon(list(coords))
   parts <- lapply(c(-360, 0, 360), function(off) base + c(off, 0))
@@ -719,6 +743,12 @@ span_metres <- function(fx0, fx1, fy) {
   # the map, as a corner of a Robinson or orthographic view is.
   a <- axes_to_data(fx0, fy)
   b <- axes_to_data(fx1, fy)
+  world_w <- diff(PROJ_X)
+  if (!HEMISPHERE && LON_HALFSPAN >= 180) {
+    # The same place on the first copy of the world.
+    a[1] <- PROJ_X[1] + (a[1] - PROJ_X[1]) %% world_w
+    b[1] <- PROJ_X[1] + (b[1] - PROJ_X[1]) %% world_w
+  }
   pts <- try(sf::st_sfc(sf::st_point(a), sf::st_point(b), crs = view_crs()),
              silent = TRUE)
   if (inherits(pts, "try-error")) return(NA_real_)
@@ -726,6 +756,15 @@ span_metres <- function(fx0, fx1, fy) {
   if (inherits(geo, "try-error")) return(NA_real_)
   coords <- sf::st_coordinates(geo)
   if (any(!is.finite(coords))) return(NA_real_)
+  # Outside the outline of Winkel Tripel or Natural Earth, PROJ answers with
+  # some other place, which does not project back to the point (nor to its
+  # twin on the opposite edge, the same meridian).
+  back <- try(sf::st_coordinates(sf::st_transform(geo, view_crs())),
+              silent = TRUE)
+  if (inherits(back, "try-error")) return(NA_real_)
+  off <- back[, 1:2] - rbind(a, b)
+  off[, 1] <- off[, 1] - round(off[, 1] / world_w) * world_w
+  if (any(!is.finite(off)) || any(abs(off) > world_w * 1e-4)) return(NA_real_)
   d <- try(as.numeric(sf::st_distance(geo)[1, 2]), silent = TRUE)
   if (inherits(d, "try-error") || !is.finite(d)) return(NA_real_)
   d

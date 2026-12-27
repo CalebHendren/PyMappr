@@ -17,6 +17,7 @@ the app, the exported Python script and the tests share one implementation.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict, dataclass
 
 import pandas as pd
@@ -253,9 +254,11 @@ def legend_counts(frame: pd.DataFrame, color_key: str | None,
                 counts[(tag, value)] = int(n)
     if (color_key and symbol_key and color_key in frame.columns
             and symbol_key in frame.columns):
-        pairs = frame[[color_key, symbol_key]].fillna("")
-        for (cval, sval), n in pairs.value_counts().items():
-            counts[("pair", cval, sval)] = int(n)
+        # Counted as two columns even when one column gives both the colour
+        # and the shape: a frame with the same column twice cannot be.
+        pairs = zip(frame[color_key].fillna(""), frame[symbol_key].fillna(""))
+        for (cval, sval), n in Counter(pairs).items():
+            counts[("pair", cval, sval)] = n
     return counts
 
 

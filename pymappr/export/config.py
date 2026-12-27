@@ -132,6 +132,21 @@ def _export_filename(name: str, extension: str, used: set[str],
     return candidate
 
 
+def _coord_names(entry) -> tuple[str, str]:
+    """Coordinate column names for the normalized CSV that no name column
+    already uses, so a text column literally called "Latitude" or
+    "Longitude" beside the numeric ones cannot be mistaken for the
+    coordinates by the generated script."""
+    taken = {str(label).strip().lower()
+             for label in entry.dataset.name_labels}
+    lon, lat = "Longitude", "Latitude"
+    while lon.lower() in taken:
+        lon += "_"
+    while lat.lower() in taken:
+        lat += "_"
+    return lon, lat
+
+
 def _style_dict(style: PointStyle | None) -> dict | None:
     # None is a legend row that takes no swatch.
     if style is None:
@@ -165,15 +180,16 @@ def _dataset_configs(entries, data_mode: str = "inline",
     data_files: dict[str, str] = {}
     for dataset in layout.datasets:
         entry = dataset.entry
+        lon_col, lat_col = _coord_names(entry)
         # Every dataset is normalized to CSV (labels + Longitude/Latitude)
         # so the script never depends on the original file's format.
-        csv_text = _inline_csv(entry)
+        csv_text = _inline_csv(entry, lon_col, lat_col)
         config = {
             "name": entry.name,
             "path": None,
             "inline_data": None,
-            "lon_col": "Longitude",
-            "lat_col": "Latitude",
+            "lon_col": lon_col,
+            "lat_col": lat_col,
             "group_col": None,
             "color_col": None,
             "symbol_col": None,
@@ -227,12 +243,16 @@ def _group_styles(dataset) -> dict:
             in zip(values, dataset.groups)}
 
 
-def _inline_csv(entry) -> str:
+def _inline_csv(entry, lon_name: str = "Longitude",
+                lat_name: str = "Latitude") -> str:
     """A dataset's points as normalized CSV text (label columns plus
-    Longitude/Latitude), embedded in the script or written to data/."""
+    Longitude/Latitude), embedded in the script or written to data/.
+
+    The coordinate names are passed in so they never collide with a name
+    column that happens to be called "Latitude" or "Longitude"."""
     frame = entry.dataset.frame
     columns = dict(zip(entry.dataset.name_keys, entry.dataset.name_labels))
-    columns.update({"lon": "Longitude", "lat": "Latitude"})
+    columns.update({"lon": lon_name, "lat": lat_name})
     subset = frame[[c for c in frame.columns if c in columns]]
     # Without NULs, like every other string in the scripts (see _py, _r).
     return subset.rename(columns=columns).to_csv(index=False).replace(
@@ -284,20 +304,28 @@ def build_config(state: dict, entries, project_name: str = "map",
     margins = MARGINS_WITH_TICKS if labels_on else MARGINS_PLAIN
 
     base_size = figure_size or DEFAULT_FIGSIZE
+    saved_margins = None
     if figure_size is not None:
         # The axes box as the app saves it: on a narrow map the margins keep
         # their inches, so they take a bigger share of the width.
-        margins = _margins(state.get("export_margins")) or margins
+        saved_margins = _margins(state.get("export_margins"))
+        margins = saved_margins or margins
     view, zoom = _view_and_zoom(state, base_size, margins)
-    # Square map units: derive the figure height from the view aspect so
-    # the exported geometry matches the app canvas (whose extent was
-    # padded to the same aspect).
-    left, bottom, right, top = margins
-    axes_w = base_size[0] * (right - left)
-    view_w = max(abs(view[1] - view[0]), 1e-9)
-    view_h = max(abs(view[3] - view[2]), 1e-9)
-    fig_h = axes_w * (view_h / view_w) / (top - bottom)
-    figsize = (round(float(base_size[0]), 3), round(float(fig_h), 3))
+    if saved_margins is not None:
+        # The saved image's own size. A whole world fills its box rather than
+        # keep map units square, so the view does not give the height.
+        figsize = (round(float(base_size[0]), 6),
+                   round(float(base_size[1]), 6))
+    else:
+        # Square map units: derive the figure height from the view aspect so
+        # the exported geometry matches the app canvas (whose extent was
+        # padded to the same aspect).
+        left, bottom, right, top = margins
+        axes_w = base_size[0] * (right - left)
+        view_w = max(abs(view[1] - view[0]), 1e-9)
+        view_h = max(abs(view[3] - view[2]), 1e-9)
+        fig_h = axes_w * (view_h / view_w) / (top - bottom)
+        figsize = (round(float(base_size[0]), 3), round(float(fig_h), 3))
 
     layers, notes = _base_layers(m, zoom)
     if state.get("filtered"):

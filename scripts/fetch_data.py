@@ -2,8 +2,8 @@
 
 Run once before starting the app from source, and as part of every packaged
 build. The core layers are public domain (naturalearthdata.com); a handful of
-optional biodiversity / ecoregion overlays come from other openly licensed
-sources (RESOLVE, Conservation International, WWF/TNC - see EXTRA_LAYERS).
+optional biodiversity / ecoregion overlays come from other sources (RESOLVE,
+Conservation International, WWF/TNC - see EXTRA_LAYERS).
 Downloads are cached in data/downloads/ so re-runs are cheap; use --force to
 rebuild outputs and --skip-extras to skip the optional overlays.
 
@@ -103,11 +103,15 @@ EXTRA_LAYERS = [
      None,
      "Conservation International Biodiversity Hotspots (2016.1), CC-BY"),
     ("marine_ecoregions",
+     # WWF's own copy of the authors' archive. Its metadata forbids passing
+     # the data on without their approval, so packaging/pymappr.spec leaves
+     # this layer out of the installers.
      ("direct",
-      "https://hub.arcgis.com/api/download/v1/items/"
-      "903c3ae05b264c00a3b5e58a4561b7e6/shapefile?redirect=true&layers=0"),
+      "https://files.worldwildlife.org/wwfcmsprod/files/Publication/file/"
+      "7gger8mmke_MEOW_FINAL.zip"),
      None,
-     "WWF/TNC Marine Ecoregions of the World (MEOW), CC-BY 4.0"),
+     "Marine Ecoregions of the World (Spalding et al. 2007), WWF/TNC; not "
+     "to be redistributed"),
 ]
 
 _ZIP_MAGIC = b"PK\x03\x04"

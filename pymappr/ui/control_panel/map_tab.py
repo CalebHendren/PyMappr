@@ -160,10 +160,12 @@ class MapTabMixin:
                                    _shows("custom"))
         self.inset_extent_vars = [tk.StringVar() for _ in range(4)]
         self.inset_extent_spins = []
+        # Longitudes run on past +/-180 across the date line, so an inset of
+        # the Pacific can span 170 to 190 instead of being cut at 180.
         for label, var, lo, hi in zip(
                 ("West lon:", "East lon:", "South lat:", "North lat:"),
-                self.inset_extent_vars, (-180, -180, -90, -90),
-                (180, 180, 90, 90)):
+                self.inset_extent_vars, (-360, -360, -90, -90),
+                (360, 360, 90, 90)):
             self.inset_extent_spins.append(self._spin_row(
                 custom, label, var, lo, hi, 1, self.app.on_inset, width=8))
         self._buttons(
@@ -218,8 +220,8 @@ class MapTabMixin:
         """The inset as configured. *anchor* keeps a dragged position,
         which the panel itself has no widget for."""
         extent = [self._optional_number(var, lo, hi) for var, lo, hi in zip(
-            self.inset_extent_vars, (-180, -180, -90, -90),
-            (180, 180, 90, 90))]
+            self.inset_extent_vars, (-360, -360, -90, -90),
+            (360, 360, 90, 90))]
         layers = {field: var.get()
                   for field, var in self.inset_layer_vars.items()}
         return InsetOptions(

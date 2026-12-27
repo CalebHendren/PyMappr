@@ -30,6 +30,22 @@ def _pinned_style(style: PointStyle) -> dict:
     return {"color": style.color, "marker": style.marker, "size": style.size}
 
 
+def point_record(entry: DatasetEntry, row: int) -> str:
+    """The record behind the point in *row* of the dataset's frame: where it
+    comes from, every name column and the coordinates."""
+    dataset = entry.dataset
+    record = dataset.frame.loc[row]
+    lines = [entry.name]
+    if len(dataset.source_rows) == len(dataset.frame):
+        lines.append(f"Row {dataset.source_rows[row]} of the file")
+    lines.append("")
+    lines += [f"{label}: {record[key]}" for label, key
+              in zip(dataset.name_labels, dataset.name_keys)]
+    lines += [f"Longitude: {record['lon']:.10g}",
+              f"Latitude: {record['lat']:.10g}"]
+    return "\n".join(lines)
+
+
 class DatasetsMixin:
     """The datasets and their points."""
 
@@ -278,6 +294,9 @@ class DatasetsMixin:
         options = self._legend_options()
         layout = layout_points(self.entries, options, self._palette(),
                                self._filtered_frame)
+        # What each drawn point is, for a click on one.
+        self._drawn_rows = [(entry, rows.index) for entry, (_label, _style,
+                            rows) in layout.owned_groups]
         self.renderer.set_points(
             [(label, style, rows["lon"].to_numpy(), rows["lat"].to_numpy())
              for label, style, rows in layout.groups],
@@ -285,6 +304,13 @@ class DatasetsMixin:
             [layout.open_note] if layout.open_note else None)
         self.renderer.redraw()
         self._warn_marker_load([d.entry for d in layout.datasets], options)
+
+    def on_point_click(self, group: int, row: int) -> None:
+        """A point on the map was clicked: show the record behind it."""
+        entry, index = self._drawn_rows[group]
+        messagebox.showinfo("Point Record",
+                            point_record(entry, index[row]),
+                            parent=self.root)
 
     def _warn_marker_load(self, visible: list[DatasetEntry],
                           options: LegendOptions) -> None:

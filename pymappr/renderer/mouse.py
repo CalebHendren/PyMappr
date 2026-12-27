@@ -22,6 +22,9 @@ _SPIN_INTERVAL = 0.05
 # uncovered; the release always ends on one.
 _PAN_PAUSE_MS = 150
 
+# How far the pointer may slip between press and release in a click.
+_CLICK_SLACK_PX = 3
+
 
 class MouseMixin:
     """Press, drag and release on the map."""
@@ -41,6 +44,9 @@ class MouseMixin:
         # shifting the map snapshot rather than re-rendering (see the pan
         # section below and blit.py).
         self._pan_drag: dict | None = None
+        # Where a press that nothing else took landed, in pixels: let go of
+        # there, it is a click on whatever point is under it.
+        self._click_from: tuple[float, float] | None = None
 
     # Dragging a label with the left mouse button moves it and remembers the
     # offset (per layer + label text) across pans, zooms, and layer toggles;
@@ -120,6 +126,7 @@ class MouseMixin:
         return bool(legend.get_window_extent().contains(event.x, event.y))
 
     def _on_canvas_press(self, event) -> None:
+        self._click_from = None
         if event.inaxes is not self.ax:
             return
         # A scroll zoom still waiting on its timer is applied before any
@@ -152,6 +159,23 @@ class MouseMixin:
             self._globe_press(event)
         elif self._toolbar_panning():
             self._pan_press(event)
+        elif not (self._toolbar_busy() or self._inset_hit(event)
+                  or self._legend_hit(event)):
+            self._click_from = (event.x, event.y)
+
+    def _point_click(self, event) -> None:
+        """Report the point clicked on, if the press now let go of was a
+        click on one. On the release, as the press may begin a drag, and a
+        dialog opened by a press would swallow the release."""
+        start, self._click_from = self._click_from, None
+        if (start is None or self._on_point_click is None
+                or event.button != 1 or event.inaxes is not self.ax
+                or max(abs(event.x - start[0]),
+                       abs(event.y - start[1])) > _CLICK_SLACK_PX):
+            return
+        found = self._point_under(event)
+        if found is not None:
+            self._on_point_click(*found)
 
     def _globe_disk_px(self) -> float:
         """The globe disk's diameter on screen, in pixels."""
@@ -465,6 +489,7 @@ class MouseMixin:
             self._legend_drag = None
             return
         if self._label_drag is None:
+            self._point_click(event)
             return
         text = self._label_drag["text"]
         self._label_drag = None

@@ -217,17 +217,29 @@ def test_a_bar_is_drawn_or_explained_on_every_projection(projection):
     assert r._artists.get("scale_bar") or r.scale_bar_note()
 
 
-def test_a_world_view_at_the_poles_refuses_rather_than_lying():
-    """Near a pole on a world map, widening the bar shortens it on the
-    ground, so no honest bar of a round length exists there."""
-    fig = Figure(figsize=(9, 6.5), dpi=100)
-    FigureCanvasAgg(fig)
-    r = MapRenderer(fig, LayerStore())
-    r.set_projection("Winkel Tripel")
-    r.set_scale_bar(ScaleBarOptions(show=True))
-    fig.canvas.draw()
+def test_a_bar_that_does_not_fit_is_refused_rather_than_drawn_wrong():
+    r = _renderer()
+    r.set_scale_bar(ScaleBarOptions(show=True, length_mode="fixed",
+                                    fixed_length=30000))
+    r.fig.canvas.draw()
     assert not r._artists.get("scale_bar")
     assert "zoom in" in r.scale_bar_note()
+
+
+@pytest.mark.parametrize("projection", ["Winkel Tripel", "Natural Earth"])
+def test_nothing_is_measured_off_the_edge_of_a_world_map(projection):
+    """PROJ gives a lon/lat for the corners outside the outline too, though
+    nothing is there; a bar measured from one was labelled 5000 km."""
+    proj = get_projection(projection)
+    x0, x1, y0, y1 = proj.bounds
+    low = y0 * 0.95
+    assert not np.isfinite(proj.ground_distance(x0, low, 0.0, low))
+    # The same row inside the outline, and on the next copy of the world.
+    inside = proj.ground_distance(0.0, low, 1e6, low)
+    assert np.isfinite(inside)
+    turn = proj.world_width
+    assert proj.ground_distance(turn, low, turn + 1e6, low) == pytest.approx(
+        inside, rel=1e-3)
 
 
 def test_the_bar_survives_a_projection_change():

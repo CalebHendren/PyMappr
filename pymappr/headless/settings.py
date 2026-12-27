@@ -123,7 +123,7 @@ _RANGES = {
     "map.compass_options.size": (0.5, 3),
     "map.scale_bar.fixed_length": (0.001, 1e6),
     "map.inset.size": (0.1, 0.6), "map.inset.zoom_out": (2, 50),
-    "map.inset.lon_min": (-180, 180), "map.inset.lon_max": (-180, 180),
+    "map.inset.lon_min": (-360, 360), "map.inset.lon_max": (-360, 360),
     "map.inset.lat_min": (-90, 90), "map.inset.lat_max": (-90, 90),
     "point_alpha": (0.1, 1), "point_edge.width": (0, 3),
 }
@@ -229,11 +229,12 @@ def get_setting(state: dict, name: str):
 
 def _pick(setting: Setting, value):
     """The choice *value* names, in any case and with or without a degree
-    sign ("10" for a 10 degree grid)."""
+    sign ("10" for a 10 degree grid). "false" and "none" both name the Off
+    choice, where one exists."""
     text = str(value).strip().lower()
-    if isinstance(value, bool) or text == "none":
-        text = {"false": "off"}.get(text, text)
     known = {str(choice).lower(): choice for choice in setting.choices}
+    if text in ("false", "none") and "off" in known:
+        text = "off"
     for candidate in (text, text + "\N{DEGREE SIGN}"):
         if candidate in known:
             return known[candidate]

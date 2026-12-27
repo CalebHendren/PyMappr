@@ -128,6 +128,7 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
         # Spinning the globe re-centres the projection; keep the panel's
         # centre controls in step with the drag.
         self.renderer.set_globe_rotate_callback(self.on_globe_rotated)
+        self.renderer.set_point_click_callback(self.on_point_click)
         theme.dress(root)
         self._size_window()
         self._match_map_to_theme()

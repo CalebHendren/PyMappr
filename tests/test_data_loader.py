@@ -397,3 +397,94 @@ def test_a_spread_out_dataset_raises_no_alarm(tmp_path):
     seabirds = load_csv(str(Path(__file__).parent.parent / "sample_data"
                              / "world_seabirds.csv"))
     assert far_points(seabirds) == []
+
+
+@pytest.mark.parametrize("text, columns", [
+    ("Name\nAlpha\nBeta\n", ["Name"]),
+    ("Homo sapiens\nMus musculus\n", ["Homo sapiens"]),
+    ("name lon lat\nA -100 38\n", ["name", "lon", "lat"]),
+    ("name  lon  lat\nA  -100  38\n", ["name", "lon", "lat"]),
+    ("Homo sapiens, 38, -100\n", ["Homo sapiens", "38", "-100"]),
+    ("Full name|lat, dd|lon, dd\nA b|1|2\n",
+     ["Full name", "lat, dd", "lon, dd"]),
+    ("name;lat;lon\nA;12,5;45,2\n", ["name", "lat", "lon"]),
+])
+def test_a_text_file_is_split_on_separators_only(tmp_path, text, columns):
+    path = tmp_path / "data.txt"
+    path.write_text(text, encoding="utf-8")
+    assert list(read_table(str(path)).columns) == columns
+
+
+@pytest.mark.parametrize("name", ["data.csv", "data.txt"])
+def test_an_extra_separator_on_a_later_row_is_passed_over(tmp_path, name):
+    path = tmp_path / name
+    path.write_text('name,lon,lat\nA,1,2\n\n"B, b",3,4,,\nC,5,6\n',
+                    encoding="utf-8")
+    frame = read_table(str(path))
+    assert frame.to_numpy().tolist() == [["A", "1", "2"], ["B, b", "3", "4"],
+                                         ["C", "5", "6"]]
+    assert frame.attrs["source_lines"] == [2, 4, 5]
+
+
+def test_a_value_beyond_the_last_column_is_still_refused(tmp_path):
+    path = tmp_path / "data.csv"
+    path.write_text("name,lon,lat\nA,1,2\nB,3,4,5\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="line 3"):
+        read_table(str(path))
+
+
+@pytest.mark.parametrize("text", [
+    "name,lon,lat\rA,1,2\rB,3,4\r",                   # classic Mac
+    "name,lon,lat\nA" + "a" * 200_000 + ",1,2\nB,3,4\n",
+])
+def test_unusual_files_read_as_before(tmp_path, text):
+    path = tmp_path / "data.csv"
+    path.write_bytes(text.encode())
+    assert read_table(str(path))["lat"].tolist() == ["2", "4"]
+
+
+def test_row_numbers_after_a_quoted_line_break_with_a_space(tmp_path):
+    path = tmp_path / "data.csv"
+    path.write_text('note,lon,lat\nz, 1,2\n "a\nb",3,4\nc,x,6\n',
+                    encoding="utf-8")
+    assert read_table(str(path)).attrs["source_lines"] == [2, 3, 5]
+
+
+def test_combining_columns_keeps_the_row_numbers(tmp_path):
+    path = tmp_path / "data.csv"
+    path.write_text("Genus,Species,lon,lat\nA,b,1,2\n\nC,d,3,4\n",
+                    encoding="utf-8")
+    dataset, _label = combine_name_columns(load_csv(str(path)),
+                                           ["Genus", "Species"])
+    assert dataset.source_rows == [2, 4]
+
+
+def test_an_unclosed_quote_does_not_swallow_the_rest_of_the_file(tmp_path):
+    rows = [f"sp{i},{i},{i}" for i in range(50)]
+    rows[10] = '"' + rows[10]
+    path = tmp_path / "data.csv"
+    path.write_text("name,lon,lat\n" + "\n".join(rows), encoding="utf-8")
+    with pytest.raises(ValueError, match="EOF inside string"):
+        read_table(str(path))
+
+
+@pytest.mark.parametrize("text", [
+    "name lat lon\nA 38.5N 100.2W\n",
+    "name lat lon\nA 38\N{DEGREE SIGN}30'N 100\N{DEGREE SIGN}12'W\n",
+    "name lat lon\nA 38.5 \N{MINUS SIGN}100.2\n",
+    "name lat lon\nA NA NA\nB 38.5 -100.2\n",
+    "A 38.5N 100.2W\nB 1N 2W\n",
+])
+def test_spaces_separate_coordinates_however_they_are_written(tmp_path, text):
+    path = tmp_path / "data.txt"
+    path.write_text(text, encoding="utf-8")
+    assert read_table(str(path)).shape[1] == 3
+
+
+def test_a_line_of_spaces_is_blank_in_a_space_separated_file(tmp_path):
+    path = tmp_path / "data.txt"
+    path.write_text("\nname lon lat\nA 1 2 \n   \nB x 4\nC 3 4\n  \n",
+                    encoding="utf-8")
+    dataset = load_csv(str(path))
+    assert dataset.source_rows == [3, 6]
+    assert len(dataset.skipped) == 1 and "row 5" in dataset.skipped[0]

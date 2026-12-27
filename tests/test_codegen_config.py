@@ -7,6 +7,7 @@ import re
 import pytest
 
 from pymappr.export import codegen
+from pymappr.files.projects import entry_from_dict
 from pymappr.geo.projections import get_projection
 
 from codegen_helpers import (make_state, manual_entry, file_entry,
@@ -358,3 +359,34 @@ def test_exported_python_labels_the_grid_like_the_app(projection, extent):
     ns["plt"].close(fig)
     assert exported == labels(r.ax)
     assert exported[0] and exported[1]
+
+
+@pytest.mark.parametrize("language", ["Python", "R"])
+def test_a_text_column_called_latitude_is_not_the_coordinate(language):
+    entry = entry_from_dict({
+        "name": "sites", "source_path": "", "columns": ["name1", "name2",
+                                                        "lon", "lat"],
+        "name_labels": ["Latitude", "longitude"],
+        "rows": [["38 N", "100 W", -100.0, 38.0]], "group_by": "Latitude"})
+    config = codegen.build_config(make_state(), [entry])
+    dataset = config["datasets"][0]
+    header = dataset["inline_data"].splitlines()[0].split(",")
+    assert header == ["Latitude", "longitude", dataset["lon_col"],
+                      dataset["lat_col"]]
+    assert len({name.lower() for name in header}) == 4
+    if language == "R":
+        assert_parses_as_r(codegen.generate_code(make_state(), [entry], "R"))
+        return
+    ns = exec_python(codegen.generate_code(make_state(), [entry], language))
+    spec = ns["DATASETS"][0]
+    assert (spec["lon_col"], spec["lat_col"]) == (dataset["lon_col"],
+                                                  dataset["lat_col"])
+
+
+def test_a_print_width_script_is_the_size_of_the_saved_image():
+    """A world map fills its box, whatever the shape of its view."""
+    state = make_state(view={"xlim": [-180, 180], "ylim": [-90, 90]})
+    state["export_margins"] = (0.01, 0.02, 0.99, 0.98)
+    size = (8 / 2.54, 2.2917)
+    config = codegen.build_config(state, [], figure_size=size)
+    assert config["figsize"] == pytest.approx(size, abs=1e-6)
