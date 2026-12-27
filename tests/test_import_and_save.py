@@ -245,7 +245,8 @@ def test_saving_keeps_the_files_mode_and_needs_no_new_file(tmp_path):
 
 def test_a_file_held_open_by_another_program_is_written_over(tmp_path,
                                                              monkeypatch):
-    path = tmp_path / ("n" * 240 + ".pymappr")
+    # As long a name as fits; Windows counts the folders in.
+    path = tmp_path / ("n" * (100 if os.name == "nt" else 240) + ".pymappr")
     projects.write_whole(path, "old")
 
     def refuse(*_args):
