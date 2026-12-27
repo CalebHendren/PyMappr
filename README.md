@@ -28,8 +28,8 @@ The [Releases tab](../../releases) is the only official download source.
 
 ### Checking a download
 
-Each release has a `SHA256SUMS` file with the checksum of every download. In
-the folder you downloaded to:
+Each release has a `SHA256SUMS` file with the checksum of every installer and
+archive. In the folder you downloaded to:
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS      # Linux
@@ -41,8 +41,9 @@ with the file's line in `SHA256SUMS`.
 
 The Linux packages and `SHA256SUMS` are also signed with
 [Sigstore](https://www.sigstore.dev), which proves that this repository's
-release workflow built them. Download the matching `.sigstore.json` file too,
-then check with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+release workflow built them. Extract `PyMappr-<version>-signatures.zip` beside
+the download, then check with
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
 
 ```bash
 file=pymappr_<version>_amd64.deb
