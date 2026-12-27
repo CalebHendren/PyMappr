@@ -173,6 +173,8 @@ class PresetsMixin:
         """The panel's legend settings, with the title defaulted."""
         return with_default_title(self.entries, self.panel.legend_options())
 
+    # Time O(n log n + m), space O(n + m): n rows over all datasets, m legend
+    # rows, each a line of widgets.
     def on_edit_styles(self) -> None:
         entry = self._active_entry()
         if entry is None:

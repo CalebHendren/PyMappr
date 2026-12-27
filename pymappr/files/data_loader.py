@@ -81,6 +81,7 @@ class PointDataset:
         return [f"name{i + 1}" for i in range(len(self.name_labels))]
 
 
+# Time and space O(s): s characters in the file.
 def read_table(path: str, headers: bool = True,
                sheet: str | None = None) -> pd.DataFrame:
     """Read a delimited text file or spreadsheet as an all-text frame.
@@ -134,6 +135,7 @@ def _missing_library(ext: str, exc: ImportError) -> ValueError:
         "and importing that will work.")
 
 
+# Time O(s) for s bytes; space O(1), as it reads in blocks and then by line.
 def _text_encoding(path: str) -> str:
     """How a delimited file is encoded: what its byte order mark says,
     else UTF-8 when it reads as that, else Windows-1252, which is what
@@ -166,6 +168,8 @@ def _text_encoding(path: str) -> str:
     return "utf-8" if good > bad else "cp1252"
 
 
+# Time O(c), space O(l): c characters up to the end of the first line that is
+# not blank, l in the longest.
 def _csv_delimiter(path: str, encoding: str) -> str:
     """Comma or semicolon. Excel writes "CSV" with semicolons where the
     comma is the decimal mark, so a first row of ``A;12,5;45,2`` has as
@@ -177,6 +181,7 @@ def _csv_delimiter(path: str, encoding: str) -> str:
     return ";" if semicolons and semicolons >= bare.count(",") else ","
 
 
+# Time O(s), space O(n): s characters, n rows.
 def _text_row_lines(path: str, sep: str | None, headers: bool,
                     rows: int, encoding: str) -> list[int] | None:
     """The 1-based file line each data row of a delimited file starts on.
@@ -219,6 +224,7 @@ def list_sheets(path: str) -> list[str]:
         raise _missing_library(ext, exc) from exc
 
 
+# Time O(c), space O(1): c columns.
 def headers_look_like_data(frame: pd.DataFrame) -> bool:
     """Guess whether the header row is really data (no header row).
 
@@ -246,6 +252,7 @@ def open_table(path: str, sheet: str | None = None
     return read_table(path, headers=False, sheet=sheet), False
 
 
+# Time O(h c), space O(c): h hints, c columns.
 def _match(columns: list[str], hints: tuple[str, ...]) -> str | None:
     """The column a coordinate header most likely names: an exact hint
     ("lng"), then one starting with a hint as a word of its own ("Lat_dd"),
@@ -268,6 +275,7 @@ def _match(columns: list[str], hints: tuple[str, ...]) -> str | None:
     return None
 
 
+# Time O(h c + n), space O(c + n): h hints, c columns, n rows.
 def guess_mapping(frame: pd.DataFrame) -> ColumnMapping:
     """Guess the column mapping from headers, falling back to position.
 
@@ -293,6 +301,7 @@ def guess_mapping(frame: pd.DataFrame) -> ColumnMapping:
     return ColumnMapping(longitude=lon, latitude=lat, names=names)
 
 
+# Time O(h c), space O(c): h hints, c columns.
 def has_coordinate_names(frame: pd.DataFrame) -> bool:
     """Whether guess_mapping went by the columns' names, not their order."""
     columns = list(frame.columns)
@@ -300,12 +309,15 @@ def has_coordinate_names(frame: pd.DataFrame) -> bool:
     return lon is not None and lat is not None and lon != lat
 
 
+# Time and space O(n): n rows.
 def _beyond_latitude(values: pd.Series) -> bool:
     """True if any numeric value in the column falls outside +/-90."""
     numeric = pd.to_numeric(values, errors="coerce")
     return bool((numeric.abs() > 90).any())
 
 
+# Time and space O(n): n rows. Rows in plain decimals are converted together,
+# the rest one by one.
 def _parse_column(values: pd.Series, parse, limit: float):
     """A coordinate column as degrees, plus the error for each row that has
     none. Plain decimals convert in one go; only what that misses (DMS,
@@ -329,6 +341,7 @@ def _parse_column(values: pd.Series, parse, limit: float):
     return pd.Series(degrees, index=values.index), errors
 
 
+# Time and space O(n c): n rows, c columns.
 def build_dataset(frame: pd.DataFrame, mapping: ColumnMapping,
                   source_path: str = "") -> PointDataset:
     """Parse the coordinates, skipping (and reporting) rows without a
@@ -379,12 +392,14 @@ _FAR_POINT_MAX_ROWS = 5000
 _EARTH_KM = 6371.0
 
 
+# Time and space O(n): n points.
 def _unit_vectors(lons, lats) -> np.ndarray:
     lon, lat = np.radians(lons), np.radians(lats)
     return np.column_stack([np.cos(lat) * np.cos(lon),
                             np.cos(lat) * np.sin(lon), np.sin(lat)])
 
 
+# Time O(p q), space O(p + q), as it goes in blocks of 500: p points, q others.
 def _nearest_km(points: np.ndarray, others: np.ndarray,
                 same: bool) -> np.ndarray:
     """Great-circle distance from each of *points* to the nearest of
@@ -399,6 +414,7 @@ def _nearest_km(points: np.ndarray, others: np.ndarray,
     return nearest
 
 
+# Time O(n^2), space O(n): n points, and nothing is done past 5,000 of them.
 def far_points(dataset: PointDataset) -> list[str]:
     """Plain-language notes on points far from all the others.
 
@@ -439,6 +455,7 @@ def far_points(dataset: PointDataset) -> list[str]:
     return notes
 
 
+# Time and space O(n c): n rows, c columns.
 def combine_name_columns(dataset: PointDataset, labels: list[str],
                          separator: str = " ") -> tuple[PointDataset, str]:
     """A copy of *dataset* with one more name column joining *labels*.
@@ -479,6 +496,7 @@ def load_csv(path: str, mapping: ColumnMapping | None = None) -> PointDataset:
     return build_dataset(frame, mapping, source_path=path)
 
 
+# Time and space O(l): l characters.
 def _parse_line(line: str, lat_first: bool) -> tuple[float, float, str]:
     """One typed-in point: (lon, lat, label)."""
     splits = [re.split(r"[,;\t]", line)]
@@ -516,6 +534,7 @@ def _parse_line(line: str, lat_first: bool) -> tuple[float, float, str]:
     return readings[0]
 
 
+# Time and space O(s): s characters.
 def build_manual_dataset(legend: str, text: str,
                          order: str = "lat,lon") -> PointDataset:
     """Build a dataset from typed-in coordinate lines.

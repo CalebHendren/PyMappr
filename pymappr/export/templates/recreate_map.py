@@ -108,6 +108,7 @@ def download_archive(scale, category, name):
     return zip_path
 
 
+# Time O(s), space O(m): s bytes in the archive, m in the largest file.
 def extract_archive(zip_path, folder, wanted):
     """Unzip every file of *zip_path* flat into *folder*, unless *wanted* is
     already there. It unpacks into a scratch folder that is renamed into
@@ -127,6 +128,7 @@ def extract_archive(zip_path, folder, wanted):
     return folder
 
 
+# Time and space O(s): the size of the file.
 def load_natural_earth(name, category, scale, member=None):
     """Load a Natural Earth vector layer, downloading it if needed."""
     zip_path = download_archive(scale, category, name)
@@ -138,6 +140,7 @@ def load_natural_earth(name, category, scale, member=None):
     return gdf
 
 
+# Time and space O(f + k): f features, k values.
 def filter_layer(gdf, spec):
     """Keep (or drop) features matching (column, values, keep)."""
     if not spec:
@@ -160,6 +163,7 @@ def filter_layer(gdf, spec):
     return gdf[mask] if keep else gdf[~mask]
 
 
+# Time and space O(f): f features.
 def feature_min_zoom(gdf):
     """Per-feature zoom rank: min_zoom, else scalerank, else 5."""
     if "min_zoom" in gdf.columns:
@@ -185,6 +189,7 @@ def _transformer():
     return transformer_to(MAP_CRS)
 
 
+# Time and space O(n): n points.
 def forward_into(crs, proj, lons, lats, clamp=True):
     """Project lon/lat arrays into *crs* (None = plain lon/lat), whose
     usable area *proj* describes, like the app: wrap longitudes around a
@@ -223,6 +228,7 @@ def proj_forward(lons, lats, clamp=True):
     return forward_into(MAP_CRS, PROJ, lons, lats, clamp)
 
 
+# Time O(n log n), space O(n): n points on the ring, fixed at 181.
 def cap_polygon(lon0, lat0, radius):
     """A spherical cap (a lon/lat polygon), such as an orthographic globe's
     near hemisphere, with +/-360 copies so a cap crossing the antimeridian
@@ -253,6 +259,7 @@ def cap_polygon(lon0, lat0, radius):
                         for off in (-360.0, 0.0, 360.0)])
 
 
+# Time and space O(v + s): v vertices in, s added along the edges.
 def split_long_edges(shapes):
     """*shapes* (an array of lon/lat geometries) with no edge longer than a
     degree: an edge is reprojected by its two ends and drawn straight between
@@ -276,6 +283,7 @@ def split_long_edges(shapes):
     return shapes
 
 
+# Time about O(v log v), space O(v): v vertices.
 def clip_band(gdf, low, high, cut):
     """Clip lon/lat data to a latitude band. A regional map is also cut
     open - along the meridian its cone is slit at, or around the point
@@ -298,6 +306,7 @@ def clip_band(gdf, low, high, cut):
                                crs=gdf.crs)
 
 
+# Time about O(v log v), space O(v): v vertices.
 def to_map_crs(gdf):
     """Reproject a GeoDataFrame into the map projection exactly like the
     app: clip to the visible cap / latitude band first, and leave the
@@ -351,6 +360,7 @@ def wrap_offsets():
 
 # ---------------------------------------------------------------- basemap
 
+# Time and space O(p): p pixels in the raster.
 def basemap_image():
     """The raster basemap, prepared exactly like PyMappr does it:
     the Natural Earth raster resampled to a JPEG-compressed world image."""
@@ -376,6 +386,7 @@ def basemap_image():
         return np.asarray(img.convert("RGB"))
 
 
+# Time and space O(p): p pixels in the raster or the grid, the larger.
 def warped_basemap():
     """The basemap image in the map projection, plus its extent."""
     img = basemap_image()
@@ -408,6 +419,7 @@ def warped_basemap():
     return warped, (wx0, wx1, wy0, wy1)
 
 
+# Time and space O(p): p pixels in the raster or the grid, the larger.
 def draw_basemap_raster(ax):
     if BASEMAP == "simple":
         return
@@ -423,6 +435,7 @@ def draw_basemap_raster(ax):
 
 # ------------------------------------------------------------ base layers
 
+# Time and space O(v) for each of the at most three copies: v vertices.
 def plot_wrapped(ax, gdf, zorder, **plot_kwargs):
     """Plot a GeoDataFrame plus wrapped world copies where the view needs
     them (aspect=None keeps the app's canvas-driven geometry)."""
@@ -435,6 +448,8 @@ def plot_wrapped(ax, gdf, zorder, **plot_kwargs):
     ax.set_ylabel("")
 
 
+# Time and space O(s): the size of the file. Dissolving into continents takes
+# O(v log v): v vertices.
 def load_layer(layer):
     """A configured Natural Earth layer in lon/lat, filtered (and dissolved
     into continents) like the app."""
@@ -457,6 +472,7 @@ def layer_style(layer):
                 linewidth=layer["width"], linestyle=layer["linestyle"])
 
 
+# Time about O(v log v), space O(v): v vertices over all layers.
 def add_base_layers(ax):
     """Draw every configured Natural Earth layer with the renderer's true
     draw order, colors, and styling."""
@@ -507,6 +523,7 @@ LABEL_WIDTH_EMS = 5 * 0.62 + 1.0
 LABEL_HEIGHT_EMS = 1.2 + 0.6
 
 
+# Time and space O(s): s points on the line.
 def edge_crossings(xs, ys, edge, along):
     """Where a polyline crosses y = edge (along "x", returning x) or
     x = edge (along "y", returning y)."""
@@ -521,6 +538,7 @@ def edge_crossings(xs, ys, edge, along):
     return (start + a / (a - b) * (stop - start)).tolist()
 
 
+# Time and space O(s): s points on the line.
 def edge_ticks(xs, ys, view, along):
     """Tick positions where a grid line meets the bottom or left edge; a
     line stopping short is continued straight on from its end."""
@@ -575,6 +593,8 @@ class GridLocator(Locator):
         self.degrees = {}
         self.found_for = None  # the view self.degrees was worked out for
 
+    # Time O(t log t) while the view stays, else O(l s); space O(t + s): t
+    # ticks, l grid lines of s points.
     def __call__(self):
         step = GRATICULE["interval"]
         if not step:
@@ -632,6 +652,7 @@ class GridLabelFormatter(Formatter):
     def __call__(self, value, pos=None):
         return self._text(self._degree(value))
 
+    # Time O(t log t), space O(t): t ticks.
     def format_ticks(self, values):
         values = list(values)
         step = GRATICULE["interval"]
@@ -643,6 +664,7 @@ class GridLabelFormatter(Formatter):
             labels.append(self._text(degree) if keep else "")
         return labels
 
+    # Time O(t log t), space O(t): t ticks.
     def _stride(self, values):
         if len(values) < 2:
             return 1
@@ -664,6 +686,7 @@ class GridLabelFormatter(Formatter):
                             ems * size)
 
 
+# Time and space O(l s): l grid lines of s points.
 def draw_graticule(ax):
     """The lon/lat grid exactly like the app: labelled axis ticks on the
     plain projection, projected polylines on curved ones."""
@@ -723,6 +746,7 @@ def draw_graticule(ax):
 
 # ----------------------------------------------------------------- labels
 
+# Time about O(v log v + f log f), space O(v): f features, v vertices.
 def label_anchors(spec):
     """Label anchor points for a layer: x, y (lon/lat), text, min_label -
     like the app's label store."""
@@ -775,6 +799,7 @@ def estimate_rect(to_pixels, x, y, text, fontsize_px):
     return (sx - half_w, sy - half_h, sx + half_w, sy + half_h)
 
 
+# Time O(k), space O(1): k labels placed so far.
 def overlaps_any(rect, rects):
     ax0, ay0, ax1, ay1 = rect
     for bx0, by0, bx1, by1 in rects:
@@ -783,6 +808,8 @@ def overlaps_any(rect, rects):
     return False
 
 
+# Time O(k^2) besides label_anchors for each layer, space O(f + k): f features,
+# k labels tried, at most 1,200 in a layer (its cap).
 def draw_labels(ax, fig):
     """Map labels with the app's font scaling and overlap culling."""
     if not LABEL_LAYERS:
@@ -913,6 +940,7 @@ def span_metres(ax, fx0, fx1, fy):
     return ground_distance(ax0, ay, ax1, ay)
 
 
+# Time and space O(1): at most five rows are measured.
 def scale_reference_row(ax, fy):
     """An axes row where the scale can actually be measured: a corner of a
     Robinson or orthographic map lies outside the map itself."""
@@ -994,6 +1022,7 @@ LABEL_ROOM = 0.030
 SCALE_BAR_CLEAR = None
 
 
+# Time and space O(1): at most six refinements, each measuring twice.
 def fit_bar_width(ax, metres, x, row, right_anchored):
     """The axes-fraction width a bar of *metres* needs, or None when no
     honest bar of that length fits.
@@ -1110,6 +1139,7 @@ def draw_scale_bar(ax):
 
 # -------------------------------------------------------------- inset map
 
+# Time about O(v log v), space O(v): v vertices.
 def to_inset_crs(gdf):
     """Reproject a lon/lat layer into the inset's CRS like the app: clip it
     to the globe's visible cap or the projection's latitude band first,
@@ -1139,6 +1169,7 @@ def to_inset_crs(gdf):
     return parts[0] if len(parts) == 1 else pd.concat(parts)
 
 
+# Time O(n log n), space O(n): n rows over all datasets.
 def draw_inset_points(iax):
     """Every dataset's points on the inset: smaller than on the map, with
     thinner outlines, dropped where the inset's projection cannot show
@@ -1158,6 +1189,8 @@ def draw_inset_points(iax):
                             zorder=Z_POINTS)
 
 
+# Time about O(v log v + n log n), space O(v + n): v vertices in the inset's
+# layers, n rows over all datasets.
 def draw_inset(fig, ax):
     """The inset map, like the app's: a child axes of the map at INSET's
     rect, in its own projection, with a box marking the main map's view on
@@ -1218,6 +1251,7 @@ def draw_inset(fig, ax):
 
 # ------------------------------------------------------------- point data
 
+# Time O(c + h), space O(c): c columns, h hints.
 def find_column(df, wanted, hints, what):
     """Resolve a column by configured name, else by common-name hints."""
     if wanted:
@@ -1242,6 +1276,7 @@ def find_column(df, wanted, hints, what):
                      f"Available: {list(df.columns)}")
 
 
+# Time and space O(s): s characters in the file.
 def load_points(spec):
     """Read one dataset (file or embedded CSV) with numeric lon/lat.
 
@@ -1272,12 +1307,14 @@ def load_points(spec):
     return df[~bad].copy()
 
 
+# Time and space O(n): n rows.
 def point_labels(df, spec):
     """The legend label for every row: its group, renamed by label_map."""
     return point_groups(df, spec).map(
         lambda value: spec["label_map"].get(value, value))
 
 
+# Time and space O(n): n rows.
 def point_groups(df, spec):
     """The group every row belongs to, like PyMappr's grouping rules: the
     value its styles are keyed by, before label_map renames it."""
@@ -1318,6 +1355,7 @@ def open_outline(color):
     return "#000000" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.85 else color
 
 
+# Time and space O(n): n rows.
 def open_rows(df, spec):
     """Which rows draw with the open form of their symbol (open_col holds
     one of open_values - type localities, say)."""
@@ -1328,6 +1366,7 @@ def open_rows(df, spec):
     return df[column].fillna("").astype(str).isin(values).to_numpy()
 
 
+# Time O(n log n + g log g), space O(n + g): n rows, g groups.
 def dataset_groups(spec, opened=False):
     """(style, lons, lats) for each group of one dataset that has points,
     in render order. With *opened*, only the open-symbol rows, each in the
@@ -1357,6 +1396,8 @@ def dataset_groups(spec, opened=False):
         yield style, lons[picked], lats[picked]
 
 
+# Time O(n log n + g log g), space O(n + g): n rows, g groups, one scatter
+# each.
 def plot_dataset(ax, spec, opened=False):
     """Scatter one dataset group by group with the app's marker styling:
     filled markers get the POINT_EDGE outline, open markers draw
@@ -1401,6 +1442,7 @@ def readable_math(text):
     return True
 
 
+# Time O(n log n), space O(n): n rows over all datasets.
 def keep_legend_off_inset(ax):
     """Stand unseen points where the inset is: the "best" spot for a legend
     is where it covers the fewest points, and matplotlib does not look at
@@ -1465,6 +1507,7 @@ def legend_kwargs(ax):
         alignment=LEGEND["title_align"])
 
 
+# Time and space O(r): r legend rows.
 def style_legend(fig, leg, header_rows):
     """Apply the LEGEND bold/italic/underline formatting to a legend.
 
@@ -1521,6 +1564,8 @@ def style_legend(fig, leg, header_rows):
     fig.canvas.mpl_connect("draw_event", _draw_underlines)
 
 
+# Time O(r log r), space O(r): r legend rows. An inset with the "best" location
+# adds that of keep_legend_off_inset.
 def add_legend(ax):
     """The app's legend: one row per group, or titled sections when the
     map is styled by two attribute columns."""
@@ -1593,6 +1638,8 @@ def add_legend(ax):
 
 # ------------------------------------------------------------------- main
 
+# Time about O(v log v + n log n + p), space O(v + n + p): v vertices over all
+# layers, n rows over all datasets, p pixels in the basemap and the image.
 def main():
     fig = plt.figure(figsize=FIGSIZE, dpi=100, facecolor="white")
     left, bottom, right, top = MARGINS

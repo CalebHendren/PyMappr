@@ -104,6 +104,7 @@ def _view_and_zoom(state: dict, figsize: tuple[float, float],
     return box, zoom
 
 
+# Time O(l + u), space O(u): l characters, u names in use.
 def _export_filename(name: str, extension: str, used: set[str],
                      fallback: str) -> str:
     """A filesystem-safe ``<name><extension>`` that is unique within *used*
@@ -140,6 +141,7 @@ def _style_dict(style: PointStyle | None) -> dict | None:
             "size": style.size, "open": style.is_open, "fill": style.fill}
 
 
+# Time O(n log n + n c), space O(n c): n rows over all datasets, c columns.
 def _dataset_configs(entries, data_mode: str = "inline",
                      options: LegendOptions | None = None,
                      palette: list[str] | None = None
@@ -216,6 +218,7 @@ def _dataset_configs(entries, data_mode: str = "inline",
             layout.open_note)
 
 
+# Time and space O(g): g groups.
 def _group_styles(dataset) -> dict:
     """A drawn dataset's group value -> style, in render order.
 
@@ -227,6 +230,7 @@ def _group_styles(dataset) -> dict:
             in zip(values, dataset.groups)}
 
 
+# Time and space O(n c): n rows, c columns.
 def _inline_csv(entry) -> str:
     """A dataset's points as normalized CSV text (label columns plus
     Longitude/Latitude), embedded in the script or written to data/."""
@@ -259,6 +263,7 @@ def _margins(value) -> tuple[float, float, float, float] | None:
     return (left, bottom, right, top) if inside else None
 
 
+# Time O(n log n + n c), space O(n c): n rows over all datasets, c columns.
 def build_config(state: dict, entries, project_name: str = "map",
                  data_mode: str = "inline",
                  figure_size: tuple[float, float] | None = None) -> dict:

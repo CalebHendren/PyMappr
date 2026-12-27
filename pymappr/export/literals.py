@@ -36,6 +36,7 @@ def _template(name: str) -> str:
     return (TEMPLATE_DIR / name).read_text(encoding="utf-8")
 
 
+# Time O(d s), space O(s): s characters written, nested d deep.
 def _py(value) -> str:
     """A Python literal for a config value, containers included.
 
@@ -69,6 +70,7 @@ def _py(value) -> str:
     return repr(value)
 
 
+# Time and space O(s): s characters written.
 def _r(value) -> str:
     """An R literal for a config value. NaN and infinity become R's own
     ``NA_real_``, ``Inf`` and ``-Inf`` rather than undefined names."""
@@ -100,6 +102,7 @@ def _comment_text(text) -> str:
     return re.sub(r"[\r\n]+", " ", text).strip()
 
 
+# Time and space O(s): s characters written.
 def _r_named(pairs: list[tuple[str, str]], indent: str) -> str:
     """An R c(...) or list(...) body: one `name = value` per line."""
     inner = f",\n{indent}".join(f"{_r(name)} = {value}"
@@ -131,6 +134,7 @@ def _safe_name(name: str) -> str:
     return text.strip() or "map"
 
 
+# Time O(k w), space O(s): k items of s characters together, on lines w wide.
 def _wrapped_items(items: list[str], indent: str, width: int = 78
                    ) -> list[str]:
     """*items* joined by ", " over as many lines as keep them under

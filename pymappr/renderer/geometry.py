@@ -107,6 +107,7 @@ def export_geometry(pos_bounds: tuple[float, float, float, float],
     return (exp_w, exp_h), rect
 
 
+# Time O(n log n), space O(n): n longitudes, sorted.
 def lon_span(lons) -> tuple[float, float]:
     """The shortest run of longitude covering every value, as (west, east).
 
@@ -124,6 +125,7 @@ def lon_span(lons) -> tuple[float, float]:
     return float(values[widest + 1]), float(values[widest] + 360.0)
 
 
+# Time O(n log n), space O(n): n points, sorted to find the shortest span.
 def points_extent(lons, lats) -> tuple[float, float, float, float]:
     """The (west, east, south, north) that frames these points with some room
     around them."""

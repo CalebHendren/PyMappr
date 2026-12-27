@@ -100,6 +100,7 @@ class InsetMixin:
     def inset_anchor(self) -> tuple[float, float] | None:
         return self._inset.anchor
 
+    # Time and space O(s^2): s samples a side, fixed at 25.
     def view_lonlat(self) -> tuple[tuple[float, float, float, float],
                                    tuple[float, float]]:
         """The main map's view as a lon/lat extent, and its centre.
@@ -221,6 +222,9 @@ class InsetMixin:
         zoom += math.log2(max(self._inset_rect[2], 0.05))
         return max(zoom, 0.0) + getattr(self, "_detail_boost", 0.0)
 
+    # Time O(n) while the inset shows the same, plus containing_extent for a
+    # state or country, else that of _build_inset as well; space O(n): n
+    # points.
     def _refresh_inset(self) -> None:
         """Bring the inset in line with the options and the map's view:
         rebuild it when what it shows changed, otherwise just move it and
@@ -254,6 +258,7 @@ class InsetMixin:
             # A legend in the inset's corner moves to keep it in view.
             self._update_legend()
 
+    # Time and space O(n): n points, matched by about as many unseen ones.
     def _keep_legend_off_inset(self) -> None:
         """Stand unseen points where the inset is. A legend placed at the
         "best" spot goes where it covers the fewest points, and matplotlib
@@ -285,6 +290,8 @@ class InsetMixin:
             artist.remove()
         self._inset_main_artists = []
 
+    # Time O(v + n), space O(v + n): v vertices in the inset's layers, n
+    # points, once the layers are projected.
     def _build_inset(self, zoom: float) -> None:
         if self._inset_ax is not None:
             self._inset_ax.remove()
@@ -366,6 +373,7 @@ class InsetMixin:
                                           zoom=zoom,
                                           clip_shape=proj.clip_shape())
 
+    # Time O(v), space O(k): v vertices in the layer, k in the part in view.
     def _inset_part(self, gdf, offset: float):
         """The part of *gdf* in the inset's view when drawn *offset* to the
         right, so a detailed layer (counties) does not draw the whole
@@ -391,6 +399,7 @@ class InsetMixin:
         return tuple(turn * width for turn in (-1, 0, 1)
                      if west + turn * width < x1 and east + turn * width > x0)
 
+    # Time and space O(n): n points.
     def _draw_inset_points(self, ax, proj) -> None:
         for _label, style, lons, lats in self._point_groups:
             xs, ys = proj.forward(lons, lats, clamp=False)
@@ -431,6 +440,7 @@ class InsetMixin:
             return "inset"
         return inset_box_target(self._inset_region, view)
 
+    # Time and space O(s): s points on the box, a fixed number.
     def inset_box_xy(self, view=None):
         """(target, xs, ys) of the box linking the two maps - on the inset
         in its projection, or on the map in the map's - or None."""
@@ -456,6 +466,7 @@ class InsetMixin:
             return None
         return target, np.asarray(xs, float), np.asarray(ys, float)
 
+    # Time and space O(s): s points on the box, a fixed number.
     def _draw_inset_box(self, view) -> None:
         for artist in self._inset_box_artists + self._inset_main_artists:
             artist.remove()
@@ -492,6 +503,7 @@ class InsetMixin:
         with self._cropped_for_export(width_cm):
             return self._inset_values()
 
+    # Time and space O(s): s points on the horizon and the box, a fixed number.
     def _inset_values(self) -> dict:
         proj, opts = self._inset_proj, self._inset
         box = self.inset_box_xy()

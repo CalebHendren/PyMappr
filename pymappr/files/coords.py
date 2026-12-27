@@ -54,6 +54,8 @@ def _is_seconds_marker(text: str, m: re.Match, kind: str) -> bool:
     return kind == "longitude" or bool(dms.group("minmark"))
 
 
+# Time and space O(c) for c characters as people write them; the regular
+# expressions backtrack, polynomially in c, over a long run of spaces.
 def parse_coordinate(value: object, kind: str = "longitude") -> float:
     """Parse *value* into signed decimal degrees.
 

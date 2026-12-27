@@ -17,6 +17,7 @@ from pymappr.styling.styles import (
 class StateMixin:
     """Collecting and applying a project's state."""
 
+    # Time and space O(n c): n rows over all datasets, c columns.
     def _collect_state(self) -> dict:
         """Everything a project stores, as a JSON-safe dict."""
         p = self.panel
@@ -68,6 +69,8 @@ class StateMixin:
                               in self.renderer.fig.get_size_inches()]},
         }
 
+    # Time O(n log n + n c) plus a redraw of the map, space O(n c): n rows over
+    # all datasets, c columns.
     def _apply_state(self, state: dict) -> None:
         """Restore a collected state: datasets, map settings, and view."""
         self.entries = [projects.entry_from_dict(d)
@@ -89,6 +92,8 @@ class StateMixin:
         self._sync_dataset_ui()
         self._push_points()
 
+    # Time O(v) plus the clip and reprojection of layers not cached, space
+    # O(v): v vertices in the layers switched on.
     def _apply_settings(self, state: dict) -> None:
         """Restore every map, legend and point setting in *state* - all of
         it but the datasets and the view - to the panel and the map."""

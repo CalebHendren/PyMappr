@@ -20,6 +20,8 @@ _POLYGONS = (3, 6)      # Polygon, MultiPolygon
 _COLLECTION = 7         # GeometryCollection
 
 
+# Time O(v + p log p), space O(v): p parts and rings of v vertices. The sort is
+# the one in normalize.
 def geometry_paths(shapes) -> tuple[list[Path], np.ndarray]:
     """The polygons among *shapes* (an array of shapely geometries) as one
     path each, holes included - or, when there are none, the lines, one path
@@ -77,6 +79,7 @@ class MapCollection(PathCollection):
         super().__init__(paths, **style)
         self._bounds = bounds
 
+    # Time and space O(p): p paths.
     def _in_view(self, renderer) -> np.ndarray:
         """Indices of the paths that can leave a mark inside the axes."""
         # A stroke reaches half its width past the path; the rest is slack
@@ -90,6 +93,8 @@ class MapCollection(PathCollection):
         return np.flatnonzero((bounds[:, 0] <= x1) & (bounds[:, 2] >= x0)
                               & (bounds[:, 1] <= y1) & (bounds[:, 3] >= y0))
 
+    # Time O(p + s), space O(p): p paths, s vertices in those that reach the
+    # view.
     def draw(self, renderer) -> None:
         paths = self._paths
         if not self.get_visible() or len(paths) < 2:

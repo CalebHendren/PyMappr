@@ -29,6 +29,8 @@ class LegendEditorDialog(Dialog):
     *overrides* is the dataset's ``legend_overrides`` dict, edited in
     place."""
 
+    # Time O(m + b^2), space O(m): m rows, each a line of widgets, and b in the
+    # longest block under one heading.
     def __init__(self, master, rows: list, overrides: dict, on_change,
                  on_reorder=None):
         super().__init__(master, "Customize Legend", resizable=(True, True))
@@ -148,6 +150,7 @@ class LegendEditorDialog(Dialog):
             self._pending_redraw = self.after(TYPING_PAUSE_MS,
                                               self._redraw_now)
 
+    # Time and space O(m) besides on_change: m rows.
     def _set_color(self, key: str, color: str) -> None:
         """Color a row, and show it on the rows under a heading, which take
         its color unless they have their own."""
@@ -161,6 +164,7 @@ class LegendEditorDialog(Dialog):
             if not self.overrides.get(below, {}).get("color"):
                 self._widgets[below]["color"].color = color
 
+    # Time O(b), space O(1): b rows up to the heading.
     def _heading_color(self, index: int) -> str | None:
         """The color chosen for the heading a row stands under."""
         if not self.rows[index][3]:
@@ -184,6 +188,8 @@ class LegendEditorDialog(Dialog):
         if 1 <= size <= 1000:
             self._set(key, "size", size, redraw)
 
+    # Time and space O(m) besides on_reorder and building the dialog again: m
+    # rows.
     def _move(self, index: int, step: int) -> None:
         """Move a row up or down, past the next one of its kind: a heading
         takes the rows under it along, and a row under a heading stays under

@@ -45,6 +45,8 @@ def preset_path(name: str) -> Path:
     return presets_dir() / (safe_filename(name) + PRESET_EXTENSION)
 
 
+# Time O(s + p log p), space O(p + the largest file): p presets of s characters
+# together, each of them read.
 def list_presets(folder: str | Path | None = None) -> list[tuple[str, Path]]:
     """(name, path) for every readable preset, sorted by name."""
     folder = Path(folder) if folder else presets_dir()
@@ -110,6 +112,7 @@ def delete_built_in() -> None:
 
 # ---------------------------------------------------------------- applying
 
+# Time and space O(r): r customized legend rows.
 def settings_from_state(state: dict, entry: DatasetEntry | None) -> dict:
     """A preset from a collected project *state*: every setting but the
     data and the zoom, plus the styling of the selected dataset *entry*."""
@@ -128,6 +131,7 @@ def settings_from_state(state: dict, entry: DatasetEntry | None) -> dict:
     return settings
 
 
+# Time and space O(c + r): c name columns, r customized legend rows.
 def apply_dataset_style(entry: DatasetEntry, style: dict) -> list[str]:
     """Give *entry* a preset's dataset *style*.
 

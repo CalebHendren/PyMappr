@@ -105,6 +105,7 @@ def _ne_layer(source: str, key: str, kind: str, z: float, zoom: float,
             "kind": kind, "z": z, **style}
 
 
+# Time O(l log l), space O(l): l visible layers.
 def _base_layers(m: dict, zoom: float) -> tuple[list[dict], list[str]]:
     """The enabled base layers as config dicts (any order - each carries
     the renderer's true zorder), plus notes about enabled features not
@@ -182,6 +183,8 @@ def _inset_clear(options: InsetOptions, rect) -> tuple[str, float] | None:
     return options.position, round(y + height + _INSET_GAP, 6)
 
 
+# Time O(l log l + s), space O(l + s): l layers in the inset, s points on its
+# horizon and box.
 def _inset_config(state: dict) -> dict | None:
     """The inset map for the script templates, or None without one.
 
@@ -271,6 +274,7 @@ def _inset_config(state: dict) -> dict | None:
     }
 
 
+# Time O(l^2), space O(l): l kinds of label, ten at most.
 def _label_layers(m: dict, zoom: float) -> list[dict]:
     """Config for the enabled label layers, mirroring the renderer's
     LABEL_STYLES tables and per-layer culling inputs."""

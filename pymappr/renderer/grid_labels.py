@@ -26,6 +26,7 @@ _WIDTH_EMS = 5 * 0.62 + 1.0
 _HEIGHT_EMS = 1.2 + 0.6
 
 
+# Time and space O(s): s points on the line.
 def edge_crossings(xs: np.ndarray, ys: np.ndarray, edge: float,
                    along: str) -> list[float]:
     """Where a projected polyline crosses a frame edge.
@@ -44,6 +45,7 @@ def edge_crossings(xs: np.ndarray, ys: np.ndarray, edge: float,
     return (start + a / (a - b) * (stop - start)).tolist()
 
 
+# Time and space O(s): s points on the line.
 def edge_ticks(xs: np.ndarray, ys: np.ndarray, view, along: str
                ) -> list[float]:
     """Where a grid line meets the bottom (*along* "x") or left ("y") edge
@@ -116,6 +118,8 @@ class GridLocator(Locator):
         self._lines: tuple | None = None    # (proj, step), grid lines
         self._found_for: tuple | None = None  # what self.degrees answers
 
+    # Time O(t log t) while the view stays, else that of _edge_ticks; space
+    # O(t): t ticks.
     def __call__(self):
         r = self.renderer
         step = r._graticule
@@ -133,6 +137,9 @@ class GridLocator(Locator):
             self._found_for = asked
         return sorted(self.degrees)
 
+    # Time and space O(l s): l grid lines of s points. Only their bounds are
+    # found for all of them; the search for crossings is O(k s) for the k lines
+    # near the view.
     def _edge_ticks(self, proj, step: float, view) -> list[tuple]:
         """(position, degree, wrap offset) for every meeting of a grid line
         with this axis' edge of *view*."""
@@ -154,6 +161,8 @@ class GridLocator(Locator):
                 for tick in edge_ticks(xs[line] + offsets[copy], ys[line],
                                        view, self.which)]
 
+    # Time and space O(l s) once per projection and grid, then O(1): l grid
+    # lines of s points.
     def _grid_lines(self, proj, step: float) -> tuple:
         """The degree of each grid line of this axis, and the lines as
         projected x and y, one row each."""
@@ -175,6 +184,7 @@ class GridLocator(Locator):
                                           np.reshape(ys, lons.shape)))
         return self._lines[1]
 
+    # Time O(t log t), space O(t): t ticks.
     def _meridian_ticks(self, ticks, view) -> dict[float, float]:
         """Tick position -> longitude, from (x, lon, wrap offset) edge
         crossings.
@@ -224,6 +234,7 @@ class GridLabelFormatter(Formatter):
     def __call__(self, value, pos=None):
         return self._text(self._degree(value))
 
+    # Time O(t log t), space O(t): t ticks.
     def format_ticks(self, values):
         values = list(values)
         degrees = [self._degree(v) for v in values]
@@ -236,6 +247,7 @@ class GridLabelFormatter(Formatter):
             labels.append(self._text(degree) if keep else "")
         return labels
 
+    # Time O(t log t), space O(t): t ticks.
     def _stride(self, values: list[float]) -> int:
         """Labels a whole number of grid lines apart, enough that the
         closest pair on screen (or in the saved file) does not touch."""

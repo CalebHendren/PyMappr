@@ -22,6 +22,7 @@ PROJECT_FILETYPES = [("PyMappr project", "*" + PROJECT_EXTENSION),
 class ProjectFilesMixin:
     """Project files and the session."""
 
+    # Time O(s), space O(s): s characters, every dataset included.
     def _snapshot(self, state: dict | None = None) -> str:
         """What unsaved changes are looked for in. The view is left out:
         resizing the window changes it, and zooming is not editing."""
@@ -165,6 +166,8 @@ class ProjectFilesMixin:
         self._set_title()
         return False
 
+    # Time O(s + k) besides opening it, space O(s): s characters in the file, k
+    # projects already under its name.
     def on_import_project(self) -> None:
         """Copy a shared project file into the projects folder and open it."""
         source = filedialog.askopenfilename(
@@ -227,6 +230,7 @@ class ProjectFilesMixin:
 
     # -------------------------------------------------------------- session
 
+    # Time and space O(s): s characters, every dataset included.
     def _save_session(self) -> None:
         """Autosave everything so the next launch resumes where we left off."""
         try:

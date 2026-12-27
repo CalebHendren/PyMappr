@@ -40,6 +40,9 @@ def _pad(extent, fraction: float = _PAD) -> tuple[float, float, float, float]:
             max(lat0 - dy, -90.0), min(lat1 + dy, 90.0))
 
 
+# Time O(log f + v), and O(v h) for _extent_near the first time a part is asked
+# for; space O(v). f features, v vertices in those near the point, h in the
+# part holding it.
 def containing_extent(store: LayerStore, key: str, lon: float,
                       lat: float) -> tuple[float, float, float, float] | None:
     """The padded lon/lat extent of the *key* feature ("states" or
@@ -67,6 +70,8 @@ def containing_extent(store: LayerStore, key: str, lon: float,
     return cache[(key, index, home)]
 
 
+# Time O(v h), space O(p): p parts of v vertices together, h of them in home.
+# O(p) without near_only.
 def _extent_near(parts, home, near_only: bool):
     """The padded extent of the feature's *parts*, or with *near_only* of
     *home* and the parts close to it."""

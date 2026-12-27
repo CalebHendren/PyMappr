@@ -71,6 +71,7 @@ def _few(problems: list[str]) -> str:
     return shown + (f"; and {more} more" if more > 0 else "")
 
 
+# Time and space O(k): k names.
 def _pick_name(wanted: str, names, what: str) -> str:
     """The one of *names* that *wanted* is, in any case."""
     names = [str(name) for name in names]
@@ -138,6 +139,7 @@ def look_at_file(path: str | Path, sheet: str | None = None,
     return look
 
 
+# Time O(n k), space O(n): n rows, k columns joined.
 def _joined(frame: pd.DataFrame, columns: list[str]) -> tuple[str, pd.Series]:
     """The column that combining *columns* makes, as combine_name_columns
     names and fills it."""
@@ -149,6 +151,7 @@ def _joined(frame: pd.DataFrame, columns: list[str]) -> tuple[str, pd.Series]:
         index=frame.index, dtype=object)
 
 
+# Time and space O(n c): n rows, c columns.
 def _only(frame: pd.DataFrame, where: dict, headers: bool,
           combine: list[str] | None = None) -> pd.DataFrame:
     """The rows whose columns, or the one that *combine* makes, hold one of
@@ -196,6 +199,7 @@ def _saved_size(view: dict) -> tuple[float, float] | None:
     return None
 
 
+# Time O(c^3 + n c), space O(n c): c name columns, n rows.
 def _join_again(entry: DatasetEntry, wanted: str) -> None:
     """Make the column *wanted* if the one it replaces was made by joining
     columns this dataset has too: "Genus Species" from Genus and Species."""
@@ -236,6 +240,7 @@ class MapDocument:
 
     # ------------------------------------------------------------- projects
 
+    # Time and space O(s): s characters in the file.
     @classmethod
     def open(cls, path: str | Path, store: LayerStore | None = None,
              size: tuple[float, float] | None = None) -> MapDocument:
@@ -261,6 +266,7 @@ class MapDocument:
             document._area = ("view", tuple(limits[0]), tuple(limits[1]))
         return document
 
+    # Time and space O(r): r customized legend rows.
     def clear_data(self, keep_area: bool = False) -> None:
         """Take the data out, leaving a map to put other data in: the next
         datasets added are styled as these were, where they have the same
@@ -272,6 +278,8 @@ class MapDocument:
         self.entries, self.active = [], None
         self._changed()
 
+    # Time O(n c) once the map is drawn, space O(n c): n rows over all
+    # datasets, c columns.
     def state(self) -> dict:
         """Everything a project file stores."""
         renderer = self.draw()
@@ -283,6 +291,8 @@ class MapDocument:
                          "ylim": [float(v) for v in ylim],
                          "size": [float(v) for v in self.size]}}
 
+    # Time and space O(d + r): d datasets, whose rows are shared and not
+    # copied, and r customized legend rows.
     def snapshot(self) -> Callable[[], None]:
         """A function that puts the map back as it is now."""
         fields = {name: value for name, value in vars(self).items()
@@ -301,6 +311,8 @@ class MapDocument:
 
     # ----------------------------------------------------------------- data
 
+    # Time O(n c), and O(n^2) in far_points up to 5,000 rows; space O(n c): n
+    # rows, c columns.
     def add_file(self, path: str | Path, *, sheet: str | None = None,
                  headers: bool | None = None, longitude: str | None = None,
                  latitude: str | None = None, names: list[str] | None = None,
@@ -339,6 +351,8 @@ class MapDocument:
                          "missing minus sign: " + _few(far))
         return entry, notes
 
+    # Time O((h + w) c + n), space O(c + n): h hints, w names asked for, c
+    # columns, n rows.
     @staticmethod
     def _mapping(frame, longitude, latitude, names) -> ColumnMapping:
         def column(wanted):
@@ -364,6 +378,7 @@ class MapDocument:
                          [c for c in frame.columns if c not in taken])
         return mapping
 
+    # Time and space O(n): n points.
     def add_points(self, name: str, points: list[tuple]
                    ) -> tuple[DatasetEntry, list[str]]:
         """Add points from (latitude, longitude, label) values."""
@@ -396,6 +411,8 @@ class MapDocument:
                            + (": " + _few(dataset.skipped)
                               if dataset.skipped else ""))
 
+    # Time and space O(c + r), or the cost of _join_again where columns have to
+    # be joined: c name columns, r customized legend rows.
     def _add(self, entry: DatasetEntry) -> list[str]:
         notes = []
         if self._styles:
@@ -438,6 +455,8 @@ class MapDocument:
 
     # -------------------------------------------------------------- styling
 
+    # Time O(n c + u log u + o u), space O(n c): n rows, c columns, u values of
+    # the open_by column, o of them asked for.
     def style(self, entry: DatasetEntry, *, group_by: str | None = None,
               color_by: str | None = None, symbol_by: str | None = None,
               vary_symbols: bool | None = None, combine: list | None = None,
@@ -487,12 +506,14 @@ class MapDocument:
         """What is in a column, each value once and no blanks."""
         return column_values(entry, label)
 
+    # Time and space O(n): n rows.
     @staticmethod
     def count(entry: DatasetEntry, label: str, value: str) -> int:
         """How many rows have *value* in a column."""
         column = entry.dataset.frame[column_key(entry, label)]
         return int((column.fillna("").astype(str).str.strip() == value).sum())
 
+    # Time O(n log n), space O(n): n rows over all datasets.
     def data_area(self) -> tuple[float, float, float, float]:
         """West, south, east and north of a frame around all the points."""
         points = pd.concat([entry.dataset.frame[["lon", "lat"]]
@@ -512,6 +533,7 @@ class MapDocument:
         entry.group_by, entry.symbol_by = joined, ""
         self._changed()
 
+    # Time O(n log n), space O(n): n rows over all datasets.
     def legend_rows(self, entry: DatasetEntry) -> list:
         """(key, value, PointStyle, depth) for each of its legend rows."""
         palette = palette_for(self.settings["map"]["palette"])
@@ -522,6 +544,7 @@ class MapDocument:
         return editor_rows(entry, options, palette,
                            drawn.palette_offset if drawn else 0)
 
+    # Time O(n log n), space O(n): n rows over all datasets.
     def style_row(self, entry: DatasetEntry, value: str, **fields) -> None:
         """Change one legend row and its points: *label*, *color*, *marker*,
         *size* or *hidden*. None puts one back to automatic."""
@@ -573,6 +596,8 @@ class MapDocument:
     def set(self, name: str, value) -> None:
         self.set_all({name: value})
 
+    # Time O(s + k log k), space O(s): s settings, k of them given. A change of
+    # the framing on a saved view draws the map as well.
     def set_all(self, values: dict) -> None:
         """Change settings by name, all of them or, if one is wrong, none."""
         kept = self.settings
@@ -604,6 +629,7 @@ class MapDocument:
     def get(self, name: str):
         return get_setting(self.settings, name)
 
+    # Time and space O(s): s settings.
     def changed_settings(self) -> dict:
         """The settings that are not at their defaults."""
         plain = default_state()
@@ -638,6 +664,9 @@ class MapDocument:
         self._area = ("box", west, east, south, north)
         self._changed()
 
+    # Time O(p + s + d c), and O(n c + u log u) for Standard; space O(p + s +
+    # n): p characters in the saved presets, s in the settings, d datasets of c
+    # name columns, n rows, u distinct type statuses.
     def apply_preset(self, preset: str | Path) -> list[str]:
         """Apply the Standard preset, a saved one by name, or a preset file.
         Returns what the data has no column for."""
@@ -696,6 +725,9 @@ class MapDocument:
     def _changed(self) -> None:
         self._drawn = None
 
+    # Time O(1) until something changes, else O(v + n log n) plus the clip and
+    # reprojection of layers not cached; space O(v + n): v vertices in the
+    # visible layers, n rows over all datasets.
     def draw(self) -> MapRenderer:
         """The map as drawn; kept until something about it changes."""
         if self._drawn is None:
@@ -726,6 +758,7 @@ class MapDocument:
         self._notes += self._off_the_map(renderer)
         return renderer
 
+    # Time O(n), space O(n): n rows over all datasets.
     def _off_the_map(self, renderer: MapRenderer) -> list[str]:
         """Which datasets have points outside the area shown, or beyond what
         the projection can show, which are drawn at its edge."""
@@ -764,6 +797,8 @@ class MapDocument:
         self.draw()
         return list(self._notes)
 
+    # Time O(v) plus the clip and reprojection of layers not cached, space
+    # O(v): v vertices in the layers switched on.
     def _apply_settings(self, renderer: MapRenderer) -> None:
         """Every setting onto *renderer*, as StateMixin._apply_settings has
         the app do it."""
@@ -819,6 +854,8 @@ class MapDocument:
         return (None if lon is None else normalize_origin(lon, 0.0)[0],
                 None if lat is None else normalize_origin(0.0, lat)[1])
 
+    # Time O(n log n) besides a refresh of the view, space O(n): n rows over
+    # all datasets.
     def _frame(self, renderer: MapRenderer) -> None:
         kind, *where = self._area or ("data",)
         if kind == "view":
@@ -836,6 +873,7 @@ class MapDocument:
                 renderer.set_extent(points_extent(points["lon"].to_numpy(),
                                                   points["lat"].to_numpy()))
 
+    # Time O(n log n), space O(n): n rows over all datasets.
     def _put_points(self, renderer: MapRenderer) -> None:
         options = self._legend()
         palette = palette_for(self.settings["map"]["palette"])
@@ -922,6 +960,7 @@ class MapDocument:
         return ("the area around the data" if self.entries
                 else self.settings["map"]["continent"])
 
+    # Time O(d n log n), space O(n): d datasets, n rows over all of them.
     def describe(self) -> dict:
         """The map in plain values, for a person or an agent to read."""
         return {

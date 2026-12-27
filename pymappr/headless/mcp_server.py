@@ -168,6 +168,7 @@ class Tools:
             f"{entry.group_by or 'nothing'}.",
             *(f"Note: {note}" for note in notes))
 
+    # Time and space O(n) besides drawing the map for its notes: n points.
     def add_points(self, given: dict):
         entry, notes = self.map.add_points(given["name"], [
             (point["latitude"], point["longitude"], point.get("label"))
@@ -183,6 +184,9 @@ class Tools:
         self.map.remove(entry)
         return f"Took {entry.name} off the map."
 
+    # Time O((r + 1) n log n) besides drawing the map for its notes, space
+    # O(n): r legend rows to style, n rows over all datasets, laid out afresh
+    # for each.
     def style_data(self, given: dict):
         entry = self.map.dataset(given.get("dataset"))
         style = _style_of(given)
@@ -234,6 +238,8 @@ class Tools:
         return self._now(f"The map, {int(width)} pixels wide, showing "
                          f"{self.map.describe_area()}."), image
 
+    # Time O(k) images drawn and written, space O(p): k paths, p pixels in the
+    # largest.
     def save_map(self, given: dict):
         settings = {name: given[key] for key, name in (
             ("dpi", "map.dpi"), ("width_cm", "map.export_width"))
@@ -405,6 +411,8 @@ def _is_kind(value, kind: str) -> bool:
     return isinstance(value, _KINDS[kind])
 
 
+# Time O(s a), space O(d): s values in the arguments, a alternatives a schema
+# offers for one, nested d deep.
 def check(value, schema: dict, name: str = "") -> None:
     """Raise MapError unless *value* fits *schema* (the parts of JSON Schema
     the tools above use)."""
@@ -460,6 +468,7 @@ class Server:
     def __init__(self, store=None):
         self.tools = Tools(store)
 
+    # Time O(l) besides the work asked for, space O(l): l bytes in the line.
     def answer(self, line: str | bytes) -> dict | list | None:
         """The reply to one line of input, or None when it wants none."""
         try:
@@ -593,6 +602,8 @@ class Server:
         return {"content": content, "isError": False}
 
 
+# Time O(q) besides the work each asks for, space O(l): q requests, l bytes in
+# the longest.
 def serve() -> int:
     """Answer requests until stdin closes."""
     if sys.stdin is None or sys.stdout is None:

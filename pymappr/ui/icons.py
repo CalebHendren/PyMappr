@@ -78,6 +78,8 @@ ICONS: dict[str, list] = {
 }
 
 
+# Time and space O(s^2) once per picture, then O(1) while cached: s pixels a
+# side.
 @lru_cache(maxsize=256)
 def _picture(name: str, color: str, size: int):
     """The finished picture, shared by every widget that shows it."""

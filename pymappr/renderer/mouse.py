@@ -56,6 +56,7 @@ class MouseMixin:
         mode = getattr(toolbar, "mode", "")
         return str(mode) == "pan/zoom"
 
+    # Time O(k), space O(1): k labels on the map.
     def _label_under(self, event):
         for texts in self._label_texts.values():
             for text in texts:

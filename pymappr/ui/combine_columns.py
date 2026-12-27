@@ -19,6 +19,7 @@ _SPECIES_NAMES = ("species", "specific epithet", "specificepithet",
                   "epithet", "species epithet", "sp.", "sp")
 
 
+# Time and space O(c): c columns.
 def default_columns(labels: list[str]) -> list[str]:
     """The columns that start ticked: Genus and Species when they are
     named so - in any position, since a table often goes on to Type

@@ -99,6 +99,7 @@ def _r_legend_notes(legend: dict) -> list[str]:
     return notes
 
 
+# Time O(g), space O(1): g groups.
 def _r_marker_notes(config: dict) -> list[str]:
     """How the map's own markers are approximated by R's point shapes."""
     found = dict.fromkeys(
@@ -228,6 +229,8 @@ def _r_vector(name: str, pairs: list[tuple[str, str]]) -> str:
     return f"{name} <- c({_r_named(pairs, '  ')})"
 
 
+# Time O(g log g + k^2), space O(g): g groups, k of them in one dataset under
+# one label.
 def _r_style_keys(config: dict) -> tuple[list[dict], list[tuple],
                                          list | None]:
     """The R script's style keys.
@@ -271,6 +274,8 @@ def _r_style_keys(config: dict) -> tuple[list[dict], list[tuple],
     return per_dataset, groups, [key for key, _label, _style in shown]
 
 
+# Time O(s + g log g + k^2), space O(s + g): s characters written, most of them
+# the points, g groups, k of them in one dataset under one label.
 def _r_config(config: dict) -> str:
     lines = ["", "# ------------------------- map configuration (from "
                  "PyMappr) -------------------------", ""]
@@ -438,6 +443,7 @@ def _r_config(config: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+# Time and space O(k): k numbers.
 def _r_numbers(values, indent: str) -> str:
     """An R numeric vector, wrapped over lines; None (a point that does not
     project) becomes NA, which breaks a drawn path there."""
@@ -447,6 +453,7 @@ def _r_numbers(values, indent: str) -> str:
     return "c(\n" + "\n".join(_wrapped_items(items, indent)) + ")"
 
 
+# Time and space O(s): s characters written.
 def _r_inset(inset: dict | None) -> list[str]:
     lines = ["# The inset map, as PyMappr drew it (NULL = no inset): rect is "
              "its place in the",
@@ -510,6 +517,8 @@ def _r_inset(inset: dict | None) -> list[str]:
     return lines
 
 
+# Time O(s + g log g + k^2), space O(s + g): s characters written, g groups, k
+# of them in one dataset under one label.
 def _r_script(config: dict) -> str:
     return (_r_header(config) + _r_config(config)
             + _template("recreate_map.R"))

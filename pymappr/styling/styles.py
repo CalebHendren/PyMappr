@@ -187,6 +187,8 @@ def apply_override(style: PointStyle | None,
 BLANK_GROUP = "(blank)"
 
 
+# Time O(n log n + n c), space O(n c): n rows of c columns, however many
+# values.
 def split_rows(frame: pd.DataFrame, values) -> list:
     """(value, rows) for each distinct one of *values*, which has one entry
     per row of *frame*: values in order of first appearance, and each one's
@@ -206,6 +208,8 @@ def split_rows(frame: pd.DataFrame, values) -> list:
             for value, start, end in zip(number, [0, *ends], ends)]
 
 
+# Time O(n log n + n c), space O(n c): n rows of c columns, however many
+# groups.
 def group_points(frame: pd.DataFrame, group_by: str | None):
     """Split a point frame into ordered (label, sub_frame) pairs.
 
@@ -221,6 +225,7 @@ def group_points(frame: pd.DataFrame, group_by: str | None):
             in split_rows(frame, frame[group_by].fillna(""))]
 
 
+# Time and space O(g): g labels.
 def default_styles(labels: list[str],
                    color_keys: list[str] | None = None,
                    vary_symbols: bool = False,
@@ -268,6 +273,7 @@ def default_styles(labels: list[str],
     return styles
 
 
+# Time O(n log n), space O(n): n rows.
 def nests_within(frame: pd.DataFrame, outer_key: str | None,
                  inner_key: str | None) -> bool:
     """True when every value of *inner_key* occurs under exactly one value of
@@ -285,6 +291,7 @@ def nests_within(frame: pd.DataFrame, outer_key: str | None,
     return bool(outer.groupby(inner.values).nunique().max() <= 1)
 
 
+# Time O(n log n), space O(n) in "auto", else O(1): n rows.
 def resolve_nesting(frame: pd.DataFrame, color_key: str | None,
                     symbol_key: str | None, mode: str = "auto") -> bool:
     """Whether to treat the two columns as a hierarchy, honouring the user's
@@ -306,6 +313,7 @@ def resolve_nesting(frame: pd.DataFrame, color_key: str | None,
     return nests_within(frame, color_key, symbol_key)
 
 
+# Time O(n), space O(n): n rows.
 def owner_map(frame: pd.DataFrame, symbol_key: str, color_key: str) -> dict:
     """Symbol value -> the color group it belongs to, first occurrence wins.
 
@@ -321,6 +329,7 @@ def owner_map(frame: pd.DataFrame, symbol_key: str, color_key: str) -> dict:
     return owner
 
 
+# Time O(n log n), space O(n): n rows.
 def marker_load(frame: pd.DataFrame, color_key: str | None,
                 symbol_key: str | None, hierarchy: str = "auto",
                 palette: list[str] | None = None) -> int:
@@ -346,6 +355,7 @@ def marker_load(frame: pd.DataFrame, color_key: str | None,
     return max(load.values())
 
 
+# Time O(n log n), space O(n): n rows.
 def attribute_style_maps(frame: pd.DataFrame, color_key: str | None,
                          symbol_key: str | None, hierarchy: str = "auto",
                          palette: list[str] | None = None):
@@ -385,6 +395,8 @@ def attribute_style_maps(frame: pd.DataFrame, color_key: str | None,
     return color_map, symbol_map
 
 
+# Time O(n log n + n c), space O(n c): n rows of c columns, however many
+# combinations.
 def style_by_attributes(frame: pd.DataFrame, color_key: str | None,
                         symbol_key: str | None,
                         color_map: dict[str, str],

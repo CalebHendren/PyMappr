@@ -153,6 +153,7 @@ _HELP = {
 }
 
 
+# Time O(d s), space O(d): s settings, nested d deep.
 def _leaves(tree: dict, prefix: str = ""):
     for key, value in tree.items():
         if isinstance(value, dict):
@@ -161,6 +162,7 @@ def _leaves(tree: dict, prefix: str = ""):
             yield prefix + key, value
 
 
+# Time and space O(s): s settings and their choices.
 def _build() -> dict[str, Setting]:
     choices, ranges = dict(_CHOICES), dict(_RANGES)
     for field, kind, extra in legend_fields():
@@ -200,6 +202,8 @@ _NO = {"no", "false", "off", "0"}
 _AUTOMATIC = {"", "none", "automatic", "auto", "null"}
 
 
+# Time O(1) for a known name, else O(s l^2) to find near ones; space O(s): s
+# settings with names of l characters.
 def _named(name: str) -> Setting:
     setting = SETTINGS.get(name)
     if setting is None:
@@ -212,6 +216,7 @@ def _named(name: str) -> Setting:
     return setting
 
 
+# Time O(c), space O(s): c characters in the names and choices of s settings.
 def find_settings(text: str = "") -> list[Setting]:
     """The settings with *text* in their name or their choices."""
     wanted = text.lower()
@@ -227,6 +232,7 @@ def get_setting(state: dict, name: str):
     return node
 
 
+# Time and space O(c): c choices.
 def _pick(setting: Setting, value):
     """The choice *value* names, in any case and with or without a degree
     sign ("10" for a 10 degree grid)."""
@@ -305,6 +311,7 @@ def put_setting(state: dict, name: str, value) -> None:
             state["point_edge"]["color"] = "#000000"
 
 
+# Time and space O(s): the size of the stored state.
 def merged(state: dict) -> dict:
     """A stored *state* over the defaults, so nothing is missing from one
     saved by an older PyMappr."""
@@ -323,6 +330,7 @@ def merged(state: dict) -> dict:
     return result
 
 
+# Time and space O(s): the size of the stored state.
 def _merge(into: dict, stored: dict) -> None:
     for key, value in stored.items():
         if key not in into:

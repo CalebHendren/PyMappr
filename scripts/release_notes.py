@@ -36,6 +36,7 @@ CHECKS = [
 ]
 
 
+# Time O(f log f), space O(f): f files in the folder.
 def _find(folder: Path, pattern: str) -> Path:
     """The one file that fits: a link to a missing file, or to one of two,
     should stop the release."""
@@ -53,6 +54,7 @@ def _size(path: Path) -> str:
     return f"{round(size / 1024 / 1024)} MB"
 
 
+# Time and space O(s): s characters.
 def _changes(generated: str) -> str:
     """GitHub's list of merged pull requests, without the author on each."""
     lines = [re.sub(r" by @\S+ in (\S+/pull/(\d+))$", r" ([#\2](\1))", line)
@@ -61,6 +63,8 @@ def _changes(generated: str) -> str:
                      for line in lines)
 
 
+# Time O(k f log f + s), space O(f + s): k links, f files in the folder, s
+# characters in the changes.
 def release_notes(tag: str, folder: Path, changes: str = "") -> str:
     def link(path: Path, text: str) -> str:
         return f"[{text}]({REPO_URL}/releases/download/{tag}/{path.name})"
