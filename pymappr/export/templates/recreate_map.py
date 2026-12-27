@@ -511,17 +511,14 @@ def edge_crossings(xs, ys, edge, along):
     """Where a polyline crosses y = edge (along "x", returning x) or
     x = edge (along "y", returning y)."""
     cut, other = (ys, xs) if along == "x" else (xs, ys)
-    found = []
     d = cut - edge
-    for i in range(len(d) - 1):
-        a, b = d[i], d[i + 1]
-        if not (np.isfinite(a) and np.isfinite(b)) or a * b > 0 or a == b:
-            continue
-        if not (np.isfinite(other[i]) and np.isfinite(other[i + 1])):
-            continue
-        t = a / (a - b)
-        found.append(float(other[i] + t * (other[i + 1] - other[i])))
-    return found
+    a, b = d[:-1], d[1:]
+    start, stop = other[:-1], other[1:]
+    with np.errstate(invalid="ignore"):
+        across = (np.isfinite(a) & np.isfinite(b) & ~(a * b > 0) & (a != b)
+                  & np.isfinite(start) & np.isfinite(stop))
+    a, b, start, stop = a[across], b[across], start[across], stop[across]
+    return (start + a / (a - b) * (stop - start)).tolist()
 
 
 def edge_ticks(xs, ys, view, along):
@@ -576,6 +573,7 @@ class GridLocator(Locator):
         self.ax = ax
         self.which = which
         self.degrees = {}
+        self.found_for = None  # the view self.degrees was worked out for
 
     def __call__(self):
         step = GRATICULE["interval"]
@@ -583,6 +581,8 @@ class GridLocator(Locator):
             return []
         view = (tuple(sorted(self.ax.get_xlim())),
                 tuple(sorted(self.ax.get_ylim())))
+        if view == self.found_for:  # asked several times a draw
+            return sorted(self.degrees)
         found = {}
         world_w = PROJ["bounds"][1] - PROJ["bounds"][0]
         alone = PROJ["hemisphere"] or PROJ["lon_halfspan"] < 180.0
@@ -607,7 +607,7 @@ class GridLocator(Locator):
                 for off in offsets:
                     for y in edge_ticks(xs + off, ys, view, "y"):
                         found[y] = float(lat)
-        self.degrees = found
+        self.degrees, self.found_for = found, view
         return sorted(found)
 
 
@@ -1338,10 +1338,15 @@ def dataset_groups(spec, opened=False):
     lons, lats = df["_lon"].to_numpy(), df["_lat"].to_numpy()
     styles = spec["styles"]
     order = list(dict.fromkeys(list(styles) + sorted(set(groups))))
-    for group in order:
-        mask = (groups == group).to_numpy() & (marked if opened else ~marked)
-        if not mask.any():
+    # Sorted by group once, rather than searched through for each group.
+    owner = groups.map({group: i for i, group in enumerate(order)}).to_numpy()
+    rows = np.flatnonzero(marked if opened else ~marked)
+    rows = rows[np.argsort(owner[rows], kind="stable")]
+    ends = np.searchsorted(owner[rows], np.arange(len(order)), side="right")
+    for group, start, end in zip(order, [0, *ends], ends):
+        if start == end:
             continue
+        picked = rows[start:end]
         style = styles.get(group, FALLBACK_STYLE)
         if opened:
             # The open form, filled white so it shows over the filled
@@ -1349,7 +1354,7 @@ def dataset_groups(spec, opened=False):
             # white is outlined in black.
             style = dict(style, open=True, fill="#ffffff",
                          color=open_outline(style["color"]))
-        yield style, lons[mask], lats[mask]
+        yield style, lons[picked], lats[picked]
 
 
 def plot_dataset(ax, spec, opened=False):

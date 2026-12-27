@@ -27,6 +27,34 @@ _KEEP_COLUMNS = {
 }
 
 
+# Coordinates kept in reprojected frames, at 16 bytes each. Every layer
+# switched on at its finest comes to about five million.
+_PROJECTED_COORDS = 12_000_000
+
+
+def _coordinate_count(gdf) -> int:
+    import shapely
+
+    return int(shapely.get_num_coordinates(gdf.geometry.values).sum())
+
+
+def clip_to(gdf, region):
+    """The part of *gdf* inside *region* (a shapely geometry).
+
+    Working out an intersection costs far more than a test for being inside
+    with *region* prepared, and on a globe most features are wholly inside:
+    only those crossing the edge are cut."""
+    import shapely
+
+    # The features reaching into the region, in the order the clip gives.
+    clipped = gdf.iloc[gdf.sindex.query(region, predicate="intersects")]
+    shapes = np.array(clipped.geometry.values, dtype=object)
+    shapely.prepare(region)
+    cut = ~shapely.contains_properly(region, shapes)
+    shapes[cut] = shapely.intersection(shapes[cut], region)
+    return clipped.set_geometry(shapes, crs=gdf.crs)
+
+
 def split_long_edges(shapes):
     """*shapes* (an array of lon/lat geometries) with no edge longer than a
     degree: an edge is reprojected by its two ends and drawn straight between
@@ -218,11 +246,18 @@ class BoundedCache(OrderedDict):
     Caches keyed by projection need this: spinning the globe or editing a
     Lambert origin makes a new projection at every step, and an unbounded
     cache would keep every one of them.
+
+    Where entries differ widely in size, *cost* gives an entry's and
+    *budget* is the most they may add up to. The newest entry stays whatever
+    it costs, as it is about to be used.
     """
 
-    def __init__(self, maxsize: int):
+    def __init__(self, maxsize: int, budget: float | None = None, cost=None):
         super().__init__()
         self.maxsize = maxsize
+        self.budget = budget
+        self._cost = cost
+        self._costs: dict = {}
 
     def __getitem__(self, key):
         value = super().__getitem__(key)
@@ -232,8 +267,13 @@ class BoundedCache(OrderedDict):
     def __setitem__(self, key, value):
         super().__setitem__(key, value)
         self.move_to_end(key)
-        while len(self) > self.maxsize:
-            self.popitem(last=False)
+        if self.budget is not None:
+            self._costs[key] = self._cost(value)
+        while len(self) > self.maxsize or (
+                self.budget is not None and len(self) > 1
+                and sum(self._costs.values()) > self.budget):
+            oldest, _value = self.popitem(last=False)
+            self._costs.pop(oldest, None)
 
 
 def default_data_dir() -> Path:
@@ -258,7 +298,9 @@ class LayerStore:
         self._dir_frames: dict[str, "object"] = {}      # directory -> frame
         self._derived_frames: dict[str, "object"] = {}  # derived key -> frame
         # (directory, CRS) -> reprojected frame; a few projections' worth.
-        self._projected = BoundedCache(maxsize=48)
+        # The frames run from a few thousand coordinates to millions.
+        self._projected = BoundedCache(maxsize=48, budget=_PROJECTED_COORDS,
+                                       cost=_coordinate_count)
         self._labels: dict[str, pd.DataFrame] = {}
         # (layer, label region) -> anchors on a regional projection.
         self._region_labels = BoundedCache(maxsize=32)
@@ -457,7 +499,7 @@ class LayerStore:
 
             gdf = self.frame(key, zoom=zoom)
             if clip_shape is not None:
-                gdf = gdf.clip(clip_shape)
+                gdf = clip_to(gdf, clip_shape)
                 # The clip leaves edges as long as the map.
                 gdf = gdf.set_geometry(split_long_edges(gdf.geometry),
                                        crs=gdf.crs)

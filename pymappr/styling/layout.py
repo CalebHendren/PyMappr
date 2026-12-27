@@ -459,6 +459,9 @@ def editor_rows(entry: DatasetEntry, options: LegendOptions,
         frame, color_key, symbol_key, options.hierarchy, palette=palette)
     if resolve_nesting(frame, color_key, symbol_key, options.hierarchy):
         owner = owner_map(frame, symbol_key, color_key)
+        children: dict[str, list[str]] = {}
+        for kid in symbol_map:
+            children.setdefault(owner.get(kid, ""), []).append(kid)
         rows: list = []
         for value, color in color_map.items():
             rows.append((row_key("color", value), value,
@@ -468,7 +471,7 @@ def editor_rows(entry: DatasetEntry, options: LegendOptions,
             rows += _ordered(
                 [(row_key("pair", value, kid), kid,
                   PointStyle(color=color, marker=symbol_map[kid]), 1)
-                 for kid in symbol_map if owner.get(kid, "") == value],
+                 for kid in children.get(value, [])],
                 entry)
         return _ordered(rows, entry, blocks=True)
     return (_ordered([(row_key("color", value), value,

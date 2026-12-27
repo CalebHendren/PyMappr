@@ -34,17 +34,14 @@ def edge_crossings(xs: np.ndarray, ys: np.ndarray, edge: float,
     returns their x; "y" finds crossings of x = *edge* and returns their y.
     Gaps (NaN) in the line are never bridged."""
     cut, other = (ys, xs) if along == "x" else (xs, ys)
-    found = []
     d = cut - edge
-    for i in range(len(d) - 1):
-        a, b = d[i], d[i + 1]
-        if not (np.isfinite(a) and np.isfinite(b)) or a * b > 0 or a == b:
-            continue
-        if not (np.isfinite(other[i]) and np.isfinite(other[i + 1])):
-            continue
-        t = a / (a - b)
-        found.append(float(other[i] + t * (other[i + 1] - other[i])))
-    return found
+    a, b = d[:-1], d[1:]
+    start, stop = other[:-1], other[1:]
+    with np.errstate(invalid="ignore"):
+        across = (np.isfinite(a) & np.isfinite(b) & ~(a * b > 0) & (a != b)
+                  & np.isfinite(start) & np.isfinite(stop))
+    a, b, start, stop = a[across], b[across], start[across], stop[across]
+    return (start + a / (a - b) * (stop - start)).tolist()
 
 
 def edge_ticks(xs: np.ndarray, ys: np.ndarray, view, along: str
@@ -106,12 +103,18 @@ def label_stride(spacing_pts: float, label_pts: float) -> int:
 
 class GridLocator(Locator):
     """Ticks where the projected graticule meets the frame: meridians on
-    the x axis (bottom edge), parallels on the y axis (left edge)."""
+    the x axis (bottom edge), parallels on the y axis (left edge).
+
+    matplotlib asks for the ticks half a dozen times a draw, so the answer
+    is kept until the view changes, and the projected lines until the
+    projection or the grid does."""
 
     def __init__(self, renderer, which: str):
         self.renderer = renderer
         self.which = which
         self.degrees: dict[float, float] = {}
+        self._lines: tuple | None = None    # (proj, step), grid lines
+        self._found_for: tuple | None = None  # what self.degrees answers
 
     def __call__(self):
         r = self.renderer
@@ -121,31 +124,56 @@ class GridLocator(Locator):
             return []
         view = (tuple(sorted(r.ax.get_xlim())),
                 tuple(sorted(r.ax.get_ylim())))
-        found: dict[float, float] = {}
-        if self.which == "x":
-            lats = np.linspace(proj.min_lat, proj.max_lat, 361)
-            ticks = []
-            for lon in np.arange(-180.0, 180.0, step):
-                xs, ys = proj.forward(np.full_like(lats, lon), lats,
-                                      clamp=False)
-                for off in r._offsets():
-                    ticks += [(x, float(lon), off)
-                              for x in edge_ticks(xs + off, ys, view, "x")]
-            found = self._meridian_ticks(ticks, view)
-        else:
-            span = proj.lon_halfspan
-            lons = proj.lon_0 + np.linspace(-span, span, 721)
-            first = math.ceil(proj.min_lat / step) * step
-            for lat in np.arange(first, proj.max_lat + step / 2, step):
-                if abs(lat) > 90:
-                    continue
-                xs, ys = proj.forward(lons, np.full_like(lons, lat),
-                                      clamp=False)
-                for off in r._offsets():
-                    for y in edge_ticks(xs + off, ys, view, "y"):
-                        found[y] = float(lat)
-        self.degrees = found
-        return sorted(found)
+        asked = (proj, step, view)
+        if self._found_for != asked:
+            ticks = self._edge_ticks(proj, step, view)
+            self.degrees = (
+                self._meridian_ticks(ticks, view) if self.which == "x"
+                else {tick: degree for tick, degree, _off in ticks})
+            self._found_for = asked
+        return sorted(self.degrees)
+
+    def _edge_ticks(self, proj, step: float, view) -> list[tuple]:
+        """(position, degree, wrap offset) for every meeting of a grid line
+        with this axis' edge of *view*."""
+        (x0, x1), (y0, y1) = view
+        degrees, xs, ys = self._grid_lines(proj, step)
+        # Only a line whose bounding box touches the view can be ticked, and
+        # zoomed in that is a handful. fmin and fmax pass over NaN, and a
+        # line of nothing else compares False.
+        west, east = np.fmin.reduce(xs, axis=1), np.fmax.reduce(xs, axis=1)
+        south, north = np.fmin.reduce(ys, axis=1), np.fmax.reduce(ys, axis=1)
+        slack = 1e-9 * (x1 - x0)
+        level = (south <= y1) & (north >= y0)
+        offsets = self.renderer._offsets()
+        near = np.column_stack([
+            level & (west + off <= x1 + slack) & (east + off >= x0 - slack)
+            for off in offsets])
+        return [(tick, float(degrees[line]), offsets[copy])
+                for line, copy in np.argwhere(near).tolist()
+                for tick in edge_ticks(xs[line] + offsets[copy], ys[line],
+                                       view, self.which)]
+
+    def _grid_lines(self, proj, step: float) -> tuple:
+        """The degree of each grid line of this axis, and the lines as
+        projected x and y, one row each."""
+        if self._lines is None or self._lines[0] != (proj, step):
+            if self.which == "x":
+                along = np.linspace(proj.min_lat, proj.max_lat, 361)
+                degrees = np.arange(-180.0, 180.0, step)
+                lons, lats = np.meshgrid(degrees, along, indexing="ij")
+            else:
+                span = proj.lon_halfspan
+                along = proj.lon_0 + np.linspace(-span, span, 721)
+                first = math.ceil(proj.min_lat / step) * step
+                degrees = np.arange(first, proj.max_lat + step / 2, step)
+                degrees = degrees[np.abs(degrees) <= 90]
+                lats, lons = np.meshgrid(degrees, along, indexing="ij")
+            xs, ys = proj.forward(lons.ravel(), lats.ravel(), clamp=False)
+            self._lines = ((proj, step), (degrees,
+                                          np.reshape(xs, lons.shape),
+                                          np.reshape(ys, lons.shape)))
+        return self._lines[1]
 
     def _meridian_ticks(self, ticks, view) -> dict[float, float]:
         """Tick position -> longitude, from (x, lon, wrap offset) edge

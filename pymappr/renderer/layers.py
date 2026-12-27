@@ -10,6 +10,7 @@ import matplotlib.transforms as mtransforms
 import numpy as np
 
 from pymappr.geo.layers import BATHYMETRY_STEPS, LAYER_SPECS, BoundedCache
+from pymappr.renderer.geometry_paths import MapCollection, geometry_paths
 from pymappr.renderer.tables import (BATHYMETRY_COLORS, FILL_COLORS,
                                      FILL_LAYERS, LINE_LAYERS, POINT_LAYERS,
                                      Z_BATHYMETRY, Z_LAKE_FILL, Z_OCEAN,
@@ -36,6 +37,9 @@ _CROP_REUSE = 2.0
 # A warp grid never exceeds this, however large the window: the inverse
 # transform is per-point, so this bounds the cost of one settle pass.
 _MAX_WARP_PX = 2400
+# Warped basemaps kept in memory: a dozen of an ordinary window, but only a
+# few of the largest, which take 23 MB each.
+_WARP_CACHE_BYTES = 100_000_000
 
 
 @dataclass
@@ -116,7 +120,8 @@ class LayersMixin:
         self._point_xy_cache = BoundedCache(maxsize=32)
         # Keyed by projection, mode and crop, so a pan that leaves the current
         # crop behind can find the neighbouring one again.
-        self._warp_cache = BoundedCache(maxsize=12)
+        self._warp_cache = BoundedCache(maxsize=12, budget=_WARP_CACHE_BYTES,
+                                        cost=lambda image: image.nbytes)
 
     _RASTER_MODES = {"relief", "relief_alt", "relief_grey", "blue_marble"}
 
@@ -416,46 +421,28 @@ class LayersMixin:
                     artist.set_visible(False)
         self._artist_res.pop(key, None)
 
-    def _plot_gdf_copies(self, gdf, zorder: float, **plot_kwargs) -> list:
-        """Plot a GeoDataFrame plus one wrapped copy either side.
+    def _plot_gdf_copies(self, gdf, zorder: float, **style) -> list:
+        """Draw a GeoDataFrame plus one wrapped copy either side.
 
-        Only the primary copy pays the geometry-to-path conversion; the two
-        wrap-around copies are collections sharing the same Path objects,
-        shifted one world-width left/right, which makes switching big
-        layers on (roads, urban areas, bathymetry) about 3x faster."""
-        from matplotlib.collections import PathCollection
-
-        artists = []
+        The copies are collections sharing the same Path objects, shifted
+        one world-width left/right, so only the first pays the
+        geometry-to-path conversion."""
         # A layer can clip to nothing in the current projection (e.g. a
-        # regional layer on the far side of the globe): geopandas then adds no
-        # collection, so there is nothing to copy - bail out with no artists.
+        # regional layer on the far side of the globe).
         if gdf is None or len(gdf) == 0:
-            return artists
-        with self._preserving_view():
-            before = len(self.ax.collections)
-            # aspect=None stops geopandas from forcing equal axes aspect,
-            # which would letterbox the map inside the canvas.
-            gdf.plot(ax=self.ax, zorder=zorder, aspect=None, **plot_kwargs)
-            # geopandas 1.2+ names the axes after the CRS ("Geodetic
-            # latitude [degree]"), which would crop into every export.
-            self.ax.set_xlabel("")
-            self.ax.set_ylabel("")
-            if len(self.ax.collections) == before:
-                return artists
-            base = self.ax.collections[before]
-            base._pym_offset = 0.0
-            artists.append(base)
-            for off in self._offsets():
-                if not off:
-                    continue
-                copy = PathCollection(base.get_paths())
-                copy.update_from(base)
-                copy.set_zorder(zorder)
-                copy.set_transform(mtransforms.Affine2D().translate(
-                    off, 0) + self.ax.transData)
-                copy._pym_offset = off
-                self.ax.add_collection(copy, autolim=False)
-                artists.append(copy)
+            return []
+        paths, bounds = geometry_paths(gdf.geometry.values)
+        if not paths:
+            return []
+        artists = []
+        for off in sorted(self._offsets(), key=bool):  # the map itself first
+            artist = MapCollection(paths, bounds, zorder=zorder, **style)
+            artist.set_transform(
+                mtransforms.Affine2D().translate(off, 0) + self.ax.transData
+                if off else self.ax.transData)
+            artist._pym_offset = off
+            self.ax.add_collection(artist, autolim=False)
+            artists.append(artist)
         return artists
 
     def _show_line_layer(self, key: str) -> None:

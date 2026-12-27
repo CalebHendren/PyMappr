@@ -314,15 +314,19 @@ def _parse_column(values: pd.Series, parse, limit: float):
     """
     numbers = pd.to_numeric(values.astype(str).str.strip(),
                             errors="coerce").astype(float)
-    fast = numbers.notna() & (numbers.abs() <= limit)
-    degrees = numbers.where(fast)
+    fast = (numbers.notna() & (numbers.abs() <= limit)).to_numpy()
+    degrees = np.where(fast, numbers.to_numpy(), np.nan)
     errors: dict = {}
-    for idx in values.index[~fast]:
+    # By position in an array: writing into a Series one row at a time costs
+    # more than the parsing itself.
+    slow = np.flatnonzero(~fast)
+    for row, idx, value in zip(slow, values.index[slow],
+                               values.iloc[slow].tolist()):
         try:
-            degrees[idx] = parse(values[idx])
+            degrees[row] = parse(value)
         except CoordinateError as exc:
             errors[idx] = exc
-    return degrees, errors
+    return pd.Series(degrees, index=values.index), errors
 
 
 def build_dataset(frame: pd.DataFrame, mapping: ColumnMapping,

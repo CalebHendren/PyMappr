@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 from matplotlib.colors import to_rgb
 
@@ -186,6 +187,25 @@ def apply_override(style: PointStyle | None,
 BLANK_GROUP = "(blank)"
 
 
+def split_rows(frame: pd.DataFrame, values) -> list:
+    """(value, rows) for each distinct one of *values*, which has one entry
+    per row of *frame*: values in order of first appearance, and each one's
+    rows in file order.
+
+    The rows are numbered by value and sorted once, so the cost is that of
+    one sort however many values there are. Picking each value's rows out of
+    the whole frame in turn costs rows x values, which takes minutes for a
+    few thousand species."""
+    number: dict = {}
+    owner = np.fromiter((number.setdefault(value, len(number))
+                         for value in values), dtype=np.intp,
+                        count=len(frame))
+    ordered = frame.iloc[np.argsort(owner, kind="stable")]
+    ends = np.cumsum(np.bincount(owner, minlength=len(number))).tolist()
+    return [(value, ordered.iloc[start:end])
+            for value, start, end in zip(number, [0, *ends], ends)]
+
+
 def group_points(frame: pd.DataFrame, group_by: str | None):
     """Split a point frame into ordered (label, sub_frame) pairs.
 
@@ -197,13 +217,8 @@ def group_points(frame: pd.DataFrame, group_by: str | None):
         return []
     if group_by is None or group_by not in frame.columns:
         return [("All points", frame)]
-    values = frame[group_by].fillna("")
-    labels = list(dict.fromkeys(values))
-    groups = []
-    for label in labels:
-        sub = frame[values == label]
-        groups.append((label if label else BLANK_GROUP, sub))
-    return groups
+    return [(label if label else BLANK_GROUP, sub) for label, sub
+            in split_rows(frame, frame[group_by].fillna(""))]
 
 
 def default_styles(labels: list[str],
@@ -235,14 +250,15 @@ def default_styles(labels: list[str],
             for i, label in enumerate(labels)
         }
 
-    color_order = list(dict.fromkeys(color_keys))
+    color_order = {key: index for index, key
+                   in enumerate(dict.fromkeys(color_keys))}
     seen_in_color: dict[str, int] = {}
     styles: dict[str, PointStyle] = {}
     for label, key in zip(labels, color_keys):
         # Shapes start again with each palette colour, not with each colour
         # group: with more groups than colours, two groups share one, and
         # their members must not look alike.
-        color = palette[(color_order.index(key) + palette_offset)
+        color = palette[(color_order[key] + palette_offset)
                         % len(palette)]
         shape_idx = seen_in_color.get(color, 0)
         seen_in_color[color] = shape_idx + 1
@@ -395,14 +411,13 @@ def style_by_attributes(frame: pd.DataFrame, color_key: str | None,
     overrides = overrides or {}
     ckey = color_key if (color_key and color_key in frame.columns) else None
     skey = symbol_key if (symbol_key and symbol_key in frame.columns) else None
-    blank = pd.Series([""] * len(frame), index=frame.index)
+    blank = [""] * len(frame)
     cvals = frame[ckey].fillna("") if ckey else blank
     svals = frame[skey].fillna("") if skey else blank
     default_color = (next(iter(color_map.values()), None)
                      or (palette or DEFAULT_PALETTE)[0])
     groups = []
-    for cval, sval in dict.fromkeys(zip(cvals, svals)):
-        sub = frame[(cvals == cval) & (svals == sval)]
+    for (cval, sval), sub in split_rows(frame, zip(cvals, svals)):
         label = " / ".join(p for p in (cval, sval) if p) or "All points"
         style = PointStyle(color=color_map.get(cval, default_color),
                            marker=symbol_map.get(sval, "Circle"))

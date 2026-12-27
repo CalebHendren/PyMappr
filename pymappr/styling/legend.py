@@ -316,8 +316,8 @@ def _ordered_rows(values, options: LegendOptions, count_of, override_of):
     """
     values = list(values)
     if options.order == "manual":
-        return sorted(values, key=lambda v: (manual_order(override_of(v)),
-                                             values.index(v)))
+        # A stable sort, so rows sharing a position keep their order.
+        return sorted(values, key=lambda v: manual_order(override_of(v)))
     return order_labels(values, options.order, count_of)
 
 
