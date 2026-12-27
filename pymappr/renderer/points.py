@@ -5,11 +5,25 @@ from __future__ import annotations
 import matplotlib.transforms as mtransforms
 import numpy as np
 from matplotlib.lines import Line2D
+from matplotlib.mathtext import MathTextParser
 
 from pymappr.renderer.tables import Z_POINTS
 from pymappr.styling.legend import LegendOptions
 from pymappr.styling.styles import (POINT_EDGE_COLOR, POINT_EDGE_WIDTH,
                                     PointStyle)
+
+
+def _readable_math(text: str) -> bool:
+    """Whether matplotlib can draw *text*, which it reads as a formula when
+    it holds two dollar signs. "$\\it{Bison}$" is one; a name with stray
+    dollar signs is not, and would stop the whole map from drawing."""
+    if text.count("$") < 2:
+        return True
+    try:
+        MathTextParser("path").parse(text)
+    except ValueError:
+        return False
+    return True
 
 
 class PointsMixin:
@@ -200,6 +214,9 @@ class PointsMixin:
         frame = leg.get_frame()
         if frame is not None:
             frame.set_linewidth(max(float(self._legend.frame_width), 0.0))
+        for text in (*leg.get_texts(), leg.get_title()):
+            if not _readable_math(text.get_text()):
+                text.set_parse_math(False)
 
     def _legend_placement(self) -> dict:
         """Legend ``loc``/``bbox_to_anchor`` kwargs: the automatic location,

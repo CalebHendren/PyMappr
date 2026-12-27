@@ -224,9 +224,9 @@ def proj_forward(lons, lats, clamp=True):
 
 
 def cap_polygon(lon0, lat0, radius):
-    """The visible spherical cap (a lon/lat polygon) for clipping to an
-    orthographic globe's near hemisphere, with +/-360 copies so a cap
-    crossing the antimeridian still covers data stored in [-180, 180]."""
+    """A spherical cap (a lon/lat polygon), such as an orthographic globe's
+    near hemisphere, with +/-360 copies so a cap crossing the antimeridian
+    still covers data stored in [-180, 180]."""
     from shapely import affinity
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
@@ -253,18 +253,63 @@ def cap_polygon(lon0, lat0, radius):
                         for off in (-360.0, 0.0, 360.0)])
 
 
+def split_long_edges(shapes):
+    """*shapes* (an array of lon/lat geometries) with no edge longer than a
+    degree: an edge is reprojected by its two ends and drawn straight between
+    them. Polygons go by way of their rings, as shapely's own segmentize
+    takes many seconds over a detailed ocean."""
+    import shapely
+
+    shapes = np.array(shapes, dtype=object)
+    kinds = shapely.get_type_id(shapes)
+    areas = np.isin(kinds, (3, 6)) & ~shapely.is_empty(shapes)
+    shapes[~areas] = shapely.segmentize(shapes[~areas], 1.0)
+    if areas.any():
+        parts, owner = shapely.get_parts(shapes[areas], return_index=True)
+        rings, part = shapely.get_rings(parts, return_index=True)
+        parts = shapely.polygons(shapely.segmentize(rings, 1.0),
+                                 indices=part)
+        shapes[areas] = shapely.multipolygons(parts, indices=owner)
+        single = kinds == 3
+        shapes[single & areas] = shapely.get_geometry(shapes[single & areas],
+                                                      0)
+    return shapes
+
+
+def clip_band(gdf, low, high, cut):
+    """Clip lon/lat data to a latitude band. A regional map is also cut
+    open - along the meridian its cone is slit at, or around the point
+    opposite its centre - and its long edges split up, since an edge is
+    reprojected by its two ends only."""
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+
+    band = box(-180, low, 180, high)
+    if cut is None:
+        return gdf.clip(band)
+    if len(cut) == 3:
+        hole = cap_polygon(*cut)
+    else:
+        hole = unary_union([box(cut[0] + turn - 1e-6, -90.0,
+                                cut[0] + turn + 1e-6, 90.0)
+                            for turn in (-360.0, 0.0, 360.0)])
+    gdf = gdf.clip(band.difference(hole))
+    return gdf.set_geometry(split_long_edges(gdf.geometry),
+                               crs=gdf.crs)
+
+
 def to_map_crs(gdf):
     """Reproject a GeoDataFrame into the map projection exactly like the
     app: clip to the visible cap / latitude band first, and leave the
     data untouched on the plain lon/lat projection."""
     if MAP_CRS is None:
         return gdf
-    from shapely.geometry import box
-
     if CLIP_CAP is not None:
         gdf = gdf.clip(cap_polygon(*CLIP_CAP))
+        gdf = gdf.set_geometry(split_long_edges(gdf.geometry),
+                               crs=gdf.crs)
     elif PROJ["max_lat"] < 90.0 or PROJ["min_lat"] > -90.0:
-        gdf = gdf.clip(box(-180, PROJ["min_lat"], 180, PROJ["max_lat"]))
+        gdf = clip_band(gdf, PROJ["min_lat"], PROJ["max_lat"], PROJ["cut"])
     return gdf.to_crs(MAP_CRS)
 
 
@@ -290,8 +335,9 @@ def label_region():
 
 def wrap_offsets():
     """Horizontal world copies needed to cover the view (the app draws
-    wrapped copies when the view crosses a world edge)."""
-    if PROJ["hemisphere"]:
+    wrapped copies when the view crosses a world edge). A globe and a
+    regional map have none."""
+    if PROJ["hemisphere"] or PROJ["lon_halfspan"] < 180.0:
         return (0.0,)
     wx0, wx1 = PROJ["bounds"][0], PROJ["bounds"][1]
     world_w = wx1 - wx0
@@ -539,7 +585,8 @@ class GridLocator(Locator):
                 tuple(sorted(self.ax.get_ylim())))
         found = {}
         world_w = PROJ["bounds"][1] - PROJ["bounds"][0]
-        offsets = (0.0,) if PROJ["hemisphere"] else (-world_w, 0.0, world_w)
+        alone = PROJ["hemisphere"] or PROJ["lon_halfspan"] < 180.0
+        offsets = (0.0,) if alone else (-world_w, 0.0, world_w)
         if self.which == "x":
             lats = np.linspace(PROJ["min_lat"], PROJ["max_lat"], 361)
             for lon in np.arange(-180.0, 180.0, step):
@@ -631,14 +678,14 @@ def draw_graticule(ax):
         ax.xaxis.set_major_formatter(GridLabelFormatter(ax, "x"))
         ax.yaxis.set_major_formatter(GridLabelFormatter(ax, "y"))
     elif interval:
-        max_lat = PROJ["max_lat"]
+        min_lat, max_lat = PROJ["min_lat"], PROJ["max_lat"]
         segments = []
         for lon in np.arange(-180, 180 + interval / 2, interval):
-            lats = np.linspace(-max_lat, max_lat, 91)
+            lats = np.linspace(min_lat, max_lat, 91)
             xs, ys = proj_forward(np.full_like(lats, lon), lats)
             segments.append(np.column_stack([xs, ys]))
         for lat in np.arange(-90, 90 + interval / 2, interval):
-            if abs(lat) > max_lat:
+            if not min_lat <= lat <= max_lat:
                 continue
             # Across the region around its centre, so a regional
             # projection never wraps part of the line to its far edge.
@@ -1067,20 +1114,29 @@ def to_inset_crs(gdf):
     """Reproject a lon/lat layer into the inset's CRS like the app: clip it
     to the globe's visible cap or the projection's latitude band first,
     then keep only what is near the inset's view, so a detailed layer
-    (counties) is not drawn for the whole world."""
-    from shapely.geometry import box
+    (counties) is not drawn for the whole world. An inset across the
+    antimeridian gets the neighbouring copy of the world too."""
+    import pandas as pd
 
     if INSET["clip_cap"] is not None:
         gdf = gdf.clip(cap_polygon(*INSET["clip_cap"]))
+        gdf = gdf.set_geometry(split_long_edges(gdf.geometry),
+                               crs=gdf.crs)
     elif INSET["band"] is not None:
-        gdf = gdf.clip(box(-180, INSET["band"][0], 180, INSET["band"][1]))
+        gdf = clip_band(gdf, *INSET["band"], INSET["cut"])
     if INSET["crs"] is not None:
         gdf = gdf.to_crs(INSET["crs"])
     if INSET["hemisphere"] or not len(gdf):
         return gdf
     x0, x1, y0, y1 = INSET["limits"]
     mx, my = (x1 - x0) * 0.05, (y1 - y0) * 0.05
-    return gdf.cx[x0 - mx:x1 + mx, y0 - my:y1 + my]
+    parts = []
+    for off in INSET["offsets"]:
+        part = gdf.cx[x0 - mx - off:x1 + mx - off, y0 - my:y1 + my]
+        if off and len(part):
+            part = part.set_geometry(part.geometry.translate(xoff=off))
+        parts.append(part)
+    return parts[0] if len(parts) == 1 else pd.concat(parts)
 
 
 def draw_inset_points(iax):
@@ -1092,6 +1148,8 @@ def draw_inset_points(iax):
             for style, lons, lats in dataset_groups(spec, opened):
                 xs, ys = forward_into(INSET["crs"], INSET, lons, lats,
                                       clamp=False)
+                xs = np.concatenate([xs + off for off in INSET["offsets"]])
+                ys = np.tile(ys, len(INSET["offsets"]))
                 face, edge, lw = marker_paint(style)
                 iax.scatter(xs, ys,
                             s=max(style["size"] * INSET["point_scale"], 3.0),
@@ -1163,6 +1221,10 @@ def draw_inset(fig, ax):
 def find_column(df, wanted, hints, what):
     """Resolve a column by configured name, else by common-name hints."""
     if wanted:
+        # Exactly first: "species" and "Species" can be two columns.
+        for column in df.columns:
+            if str(column).strip() == str(wanted).strip():
+                return column
         for column in df.columns:
             if str(column).strip().lower() == str(wanted).strip().lower():
                 return column
@@ -1320,11 +1382,49 @@ def legend_handle(style, size=None):
                   markeredgecolor=edge, markeredgewidth=edge_w)
 
 
+def readable_math(text):
+    """Whether matplotlib can draw *text*, which it reads as a formula when
+    it holds two dollar signs."""
+    from matplotlib.mathtext import MathTextParser
+
+    if text.count("$") < 2:
+        return True
+    try:
+        MathTextParser("path").parse(text)
+    except ValueError:
+        return False
+    return True
+
+
+def keep_legend_off_inset(ax):
+    """Stand unseen points where the inset is: the "best" spot for a legend
+    is where it covers the fewest points, and matplotlib does not look at
+    child axes."""
+    from matplotlib.collections import PathCollection
+    from matplotlib.path import Path as Outline
+
+    if INSET is None:
+        return
+    points = sum(len(lons) for spec in DATASETS
+                 for _style, lons, _lats in dataset_groups(spec))
+    side = math.ceil(math.sqrt(points + 1000))
+    x, y, width, height = INSET["rect"]
+    gx, gy = np.meshgrid(np.linspace(x, x + width, side),
+                         np.linspace(y, y + height, side))
+    ax.add_collection(PathCollection(
+        [Outline.unit_circle()], sizes=[1.0], visible=False,
+        offsets=np.column_stack([gx.ravel(), gy.ravel()]),
+        offset_transform=ax.transAxes), autolim=False)
+
+
 def legend_placement(ax):
     """The legend's loc, lifted clear of the scale bar when they share a
     corner: the legend frame is opaque and would hide the bar. In the inset
     map's corner it sits beyond the inset, which steps around the bar in
-    turn."""
+    turn. A legend that was dragged stays where it was put."""
+    if LEGEND["anchor"] is not None:
+        return dict(loc="lower left", bbox_to_anchor=LEGEND["anchor"],
+                    borderaxespad=0.0)
     inset = INSET["clear"] if INSET is not None else None
     if inset is not None and inset[0] == LEGEND["location"]:
         corner, frac = inset
@@ -1382,6 +1482,8 @@ def style_legend(fig, leg, header_rows):
             text.set_fontfamily(LEGEND["font_family"])
         if LEGEND[role + "_underline"] and text.get_text().strip():
             underline.append(text)
+        if not readable_math(text.get_text()):
+            text.set_parse_math(False)
 
     title = leg.get_title()
     if title is not None and title.get_text():
@@ -1417,6 +1519,8 @@ def style_legend(fig, leg, header_rows):
 def add_legend(ax):
     """The app's legend: one row per group, or titled sections when the
     map is styled by two attribute columns."""
+    if LEGEND["location"] == "best":
+        keep_legend_off_inset(ax)
     # One row per group of every dataset, as in the app: groups that share
     # a label (two datasets' "Sites", or two groups renamed alike) keep a
     # row each, in their own style.

@@ -238,8 +238,11 @@ def _area(extent) -> float:
 
 
 def _overlap(a, b) -> float:
-    return _area((max(a[0], b[0]), min(a[1], b[1]),
-                  max(a[2], b[2]), min(a[3], b[3])))
+    """The area two extents share, wherever each one counts its longitudes
+    from: 170 to 190 is -190 to -170."""
+    return max(_area((max(a[0] + turn, b[0]), min(a[1] + turn, b[1]),
+                      max(a[2], b[2]), min(a[3], b[3])))
+               for turn in (-720.0, -360.0, 0.0, 360.0, 720.0))
 
 
 def inset_box_target(inset_extent, view_extent) -> str | None:

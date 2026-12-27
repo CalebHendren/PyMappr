@@ -232,6 +232,51 @@ def test_a_child_cannot_be_moved_out_of_its_parents_block(tk_root):
     assert overrides == {}
 
 
+def test_a_heading_moves_with_the_rows_under_it(tk_root):
+    # Swapping only the two headings left the first one's species under the
+    # second.
+    overrides: dict = {}
+    dialog = LegendEditorDialog(tk_root, _rows(), overrides, lambda: None)
+    dialog._move(3, -1)          # Xanthopygus above Eleusis
+    tk_root.update_idletasks()
+    order = sorted(overrides, key=lambda key: overrides[key]["order"])
+    assert order == [row_key("color", "Xanthopygus"),
+                     row_key("color", "Eleusis"),
+                     row_key("pair", "Eleusis", "andina"),
+                     row_key("pair", "Eleusis", "chapadensis")]
+
+
+def test_a_heading_can_move_down_past_its_own_rows(tk_root):
+    overrides: dict = {}
+    dialog = LegendEditorDialog(tk_root, _rows(), overrides, lambda: None)
+    dialog._move(0, 1)
+    tk_root.update_idletasks()
+    order = sorted(overrides, key=lambda key: overrides[key]["order"])
+    assert order[0] == row_key("color", "Xanthopygus")
+
+
+def test_a_headings_color_stays_on_its_rows_after_a_move(tk_root,
+                                                         monkeypatch):
+    built: list = []
+    build = LegendEditorDialog._build_row
+
+    def record(dialog, parent, index, key, *rest):
+        build(dialog, parent, index, key, *rest)
+        built.append((key, dialog._widgets[key]["color"].color))
+
+    monkeypatch.setattr(LegendEditorDialog, "_build_row", record)
+    dialog = LegendEditorDialog(tk_root, _rows(), {}, lambda: None)
+    dialog._set_color(row_key("color", "Eleusis"), "#123456")
+    built.clear()
+    dialog._move(2, -1)
+    tk_root.update_idletasks()
+    assert dict(built) == {
+        row_key("color", "Eleusis"): "#123456",
+        row_key("pair", "Eleusis", "andina"): "#123456",
+        row_key("pair", "Eleusis", "chapadensis"): "#123456",
+        row_key("color", "Xanthopygus"): "#1f77b4"}
+
+
 def test_reset_clears_every_override(tk_root):
     overrides = {row_key("color", "Eleusis"): {"label": "x"}}
     dialog = LegendEditorDialog(tk_root, _rows(), overrides, lambda: None)
@@ -346,3 +391,15 @@ def test_dismissed_kofi_button_stays_hidden_on_the_next_launch(tk_root):
         assert not hasattr(widget, "_kofi_row")
     finally:
         widget.destroy()
+
+
+def test_a_headings_colour_shows_on_the_rows_that_take_it(editor):
+    dialog, overrides, _changes = editor
+    heading, own, taken, other = [row[0] for row in dialog.rows]
+    dialog._set(own, "color", "#123456")
+    before = {key: dialog._widgets[key]["color"].color for key in (own, other)}
+    dialog._widgets[heading]["color"]._command("#00ff00")
+    assert overrides[heading]["color"] == "#00ff00"
+    assert dialog._widgets[taken]["color"].color == "#00ff00"
+    assert before == {key: dialog._widgets[key]["color"].color
+                      for key in (own, other)}

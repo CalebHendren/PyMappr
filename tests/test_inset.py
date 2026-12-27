@@ -105,7 +105,9 @@ def test_unrelated_or_equal_areas_get_no_box():
 def test_around_grows_the_view_and_stays_on_the_globe():
     lon0, lon1, lat0, lat1 = around_extent((-10, 10, 0, 10), 4)
     assert (lon1 - lon0, lat1 - lat0) == (80, 40)
-    assert around_extent((170, 179, 80, 89), 10)[1] == 180.0
+    # Over the date line it goes on, rather than leaving one side out.
+    assert around_extent((168, 188, 0, 10), 6)[:2] == (118.0, 238.0)
+    assert around_extent((-10, 10, 0, 10), 40)[:2] == (-180.0, 180.0)
     assert around_extent((170, 179, 80, 89), 10)[3] == 90.0
 
 
@@ -331,3 +333,59 @@ def test_extent_boxes_are_live_only_for_a_custom_region(panel):
     assert str(panel.inset_extent_spins[0].cget("state")) == "disabled"
     panel.set_inset_options(InsetOptions(region="custom"))
     assert str(panel.inset_extent_spins[0].cget("state")) == "normal"
+
+
+# ---------------------------------------------------- over the date line
+
+@pytest.mark.parametrize("projection", ["Equirectangular", "Robinson",
+                                        "Mercator"])
+@pytest.mark.parametrize("centre", [178.0, -178.0])
+def test_an_inset_of_the_view_by_the_date_line_is_as_wide_as_it(
+        store, projection, centre):
+    # West of the line the view's longitudes run below -180, and the inset
+    # used to be a strip of the whole world.
+    renderer = _renderer(store)
+    renderer.set_projection(projection)
+    x, _y = renderer.proj.forward([centre], [0.0])
+    half = renderer.proj.world_width / 36
+    renderer.set_view((x[0] - half, x[0] + half), (-half * 0.7, half * 0.7))
+    (west, east, south, north), _centre = renderer.view_lonlat()
+    renderer.set_inset(InsetOptions(
+        show=True, region="custom", lon_min=west, lon_max=east,
+        lat_min=south, lat_max=north))
+    x0, x1 = renderer._inset_limits[:2]
+    assert x1 - x0 < renderer.proj.world_width * 0.12
+
+
+@pytest.mark.parametrize("region", [
+    dict(region="custom", lon_min=150.0, lon_max=210.0, lat_min=-30.0,
+         lat_max=30.0), dict(region="around", zoom_out=6.0)])
+@pytest.mark.parametrize("view", [(168, 188), (-188, -168)])
+def test_the_box_by_the_date_line_is_whole_and_on_the_inset(store, region,
+                                                            view):
+    renderer = _renderer(store, extent=(*view, -7, 7), **region)
+    target, xs, _ys = renderer.inset_box_xy()
+    x0, x1 = renderer._inset_limits[:2]
+    assert target == "inset"
+    assert x0 <= xs.min() and xs.max() <= x1
+    assert xs.max() - xs.min() < 60
+
+
+def test_a_zoom_inset_by_the_date_line_is_boxed_on_the_map(store):
+    renderer = _renderer(store, extent=(-240, -120, -40, 40),
+                         region="custom", lon_min=170.0, lon_max=190.0,
+                         lat_min=-10.0, lat_max=10.0)
+    target, xs, _ys = renderer.inset_box_xy()
+    x0, x1 = renderer.ax.get_xlim()
+    assert target == "main" and x0 < xs.min() and xs.max() < x1
+
+
+def test_the_export_has_the_inset_where_the_saved_image_has_it(store):
+    renderer = _renderer(store, position="lower left", region="World")
+    renderer.set_scale_bar(ScaleBarOptions(show=True, position="lower left"))
+    with renderer._cropped_for_export(8.5):
+        saved = renderer._inset_rect
+    assert renderer.inset_export(8.5)["rect"] == pytest.approx(saved,
+                                                               abs=1e-5)
+    assert renderer.inset_export()["rect"][1] != pytest.approx(saved[1],
+                                                               abs=1e-3)

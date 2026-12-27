@@ -61,10 +61,12 @@ Filename: "{app}\{#MyAppExeName}"; \
     Flags: nowait postinstall skipifsilent
 
 [Code]
-// The uninstall registry key Inno Setup writes for this AppId.
+// The uninstall registry key Inno Setup writes for this AppId. The AppId
+// above really ends in two braces (only an opening one is escaped by
+// doubling), and changing it would orphan the installs already out there.
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' +
-                 '{7E2F8C64-9C1B-4E8E-A9D1-3B54E210A96C}_is1';
+                 '{7E2F8C64-9C1B-4E8E-A9D1-3B54E210A96C}}_is1';
 
 function GetUninstallString(): String;
 begin

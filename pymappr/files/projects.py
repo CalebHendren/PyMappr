@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import shutil
+import uuid
 import sys
 import time
 from dataclasses import dataclass, field
@@ -19,7 +22,7 @@ __all__ = ["PROJECT_EXTENSION", "DatasetEntry", "config_dir",
            "session_path", "entry_to_dict",
            "entry_from_dict", "save_project", "load_project",
            "list_projects", "delete_project", "rename_project",
-           "safe_filename", "RESERVED_FILENAMES"]
+           "safe_filename", "write_whole", "RESERVED_FILENAMES"]
 
 PROJECT_EXTENSION = ".pymappr"
 _FORMAT = "pymappr-project"
@@ -45,6 +48,30 @@ def config_dir() -> Path:
     return base / "PyMappr"
 
 
+def write_whole(path: Path, text: str) -> None:
+    """Write a file so that it is either the new one or the old one: a full
+    disk or a crash part-way leaves what was there untouched. Only where the
+    system refuses to replace the file is it written over in place."""
+    path = path.resolve()       # replace a link's target, not the link
+    if path.exists() and not os.access(path, os.W_OK):
+        raise PermissionError(f"{path} is read-only")
+    part = path.with_name(f".pymappr-{uuid.uuid4().hex[:12]}.part")
+    try:
+        part.write_text(text, encoding="utf-8")
+        if path.exists():
+            with contextlib.suppress(OSError):
+                shutil.copymode(path, part)
+        os.replace(part, path)
+    except PermissionError:
+        # A folder that takes no new files, or on Windows a file that a sync
+        # program has open: only writing over the old one is left.
+        part.unlink(missing_ok=True)
+        path.write_text(text, encoding="utf-8")
+    except OSError:
+        part.unlink(missing_ok=True)
+        raise
+
+
 def _settings_path() -> Path:
     return config_dir() / "settings.json"
 
@@ -66,7 +93,7 @@ def save_settings(settings: dict) -> None:
     path = _settings_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+        write_whole(path, json.dumps(settings, indent=2))
     except OSError:
         pass  # settings are conveniences; never block the app on them
 
@@ -261,7 +288,7 @@ def save_project(path: str | Path, name: str, state: dict) -> None:
     }
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(document), encoding="utf-8")
+    write_whole(path, json.dumps(document))
 
 
 def load_project(path: str | Path) -> tuple[str, dict]:

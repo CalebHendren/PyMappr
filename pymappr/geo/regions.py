@@ -80,18 +80,16 @@ def _extent_near(parts, home, near_only: bool):
 
 
 def around_extent(view, factor: float) -> tuple[float, float, float, float]:
-    """*view* (a lon/lat extent) grown *factor* times about its centre,
-    kept on the globe."""
+    """*view* (a lon/lat extent) grown *factor* times about its centre: at
+    most the whole globe, and on past +/-180 over the date line."""
     lon0, lon1, lat0, lat1 = view
     factor = max(float(factor), 1.0)
     cx, cy = (lon0 + lon1) / 2.0, (lat0 + lat1) / 2.0
     half_w = min((lon1 - lon0) * factor / 2.0, 180.0)
     half_h = min((lat1 - lat0) * factor / 2.0, 90.0)
     lon0, lon1 = cx - half_w, cx + half_w
-    if lon0 < -180.0:
-        lon0, lon1 = -180.0, min(-180.0 + 2 * half_w, 180.0)
-    elif lon1 > 180.0:
-        lon0, lon1 = max(180.0 - 2 * half_w, -180.0), 180.0
+    if half_w >= 180.0:
+        lon0, lon1 = -180.0, 180.0
     lat0, lat1 = cy - half_h, cy + half_h
     if lat0 < -90.0:
         lat0, lat1 = -90.0, min(-90.0 + 2 * half_h, 90.0)

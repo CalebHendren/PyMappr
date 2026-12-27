@@ -92,8 +92,9 @@ class LegendEditorDialog(Dialog):
                    lambda _e, k=key, v=label: self._set(
                        k, "label", v.get().strip(), redraw=False))
 
-        well = ColorWell(parent, override.get("color") or style.color,
-                         lambda chosen, k=key: self._set(k, "color", chosen),
+        well = ColorWell(parent, override.get("color")
+                         or self._heading_color(index) or style.color,
+                         lambda chosen, k=key: self._set_color(k, chosen),
                          title="Color for This Row")
         well.grid(row=index + 1, column=3, padx=theme.px(5))
 
@@ -147,6 +148,26 @@ class LegendEditorDialog(Dialog):
             self._pending_redraw = self.after(TYPING_PAUSE_MS,
                                               self._redraw_now)
 
+    def _set_color(self, key: str, color: str) -> None:
+        """Color a row, and show it on the rows under a heading, which take
+        its color unless they have their own."""
+        self._set(key, "color", color)
+        keys = [row[0] for row in self.rows]
+        for below, _value, _style, depth in self.rows[keys.index(key) + 1:]:
+            if not depth or self.rows[keys.index(key)][3]:
+                break
+            if not self.overrides.get(below, {}).get("color"):
+                self._widgets[below]["color"].color = color
+
+    def _heading_color(self, index: int) -> str | None:
+        """The color chosen for the heading a row stands under."""
+        if not self.rows[index][3]:
+            return None
+        for key, _value, _style, depth in reversed(self.rows[:index]):
+            if not depth:
+                return self.overrides.get(key, {}).get("color")
+        return None
+
     def _redraw_now(self) -> None:
         self._pending_redraw = None
         self.on_change()
@@ -161,22 +182,29 @@ class LegendEditorDialog(Dialog):
             self._set(key, "size", size, redraw)
 
     def _move(self, index: int, step: int) -> None:
-        """Move a row up or down.
-
-        Reordering writes an explicit position for *every* row, not just the
-        two that swapped: a partial ordering would leave untouched rows to
-        fall to the end, which is not what dragging one row up should do.
-        """
-        target = index + step
-        if not 0 <= target < len(self.rows):
-            return
-        # A nested child may only move within its own parent's block, and a
-        # parent moves as a block; swapping across the boundary would put a
-        # species under the wrong genus.
-        if self.rows[index][3] != self.rows[target][3]:
-            return
-        self.rows[index], self.rows[target] = (self.rows[target],
-                                               self.rows[index])
+        """Move a row up or down, past the next one of its kind: a heading
+        takes the rows under it along, and a row under a heading stays under
+        it."""
+        rows = self.rows
+        if rows[index][3]:
+            blocks = [[row] for row in rows]
+            position, target = index, index + step
+            if not 0 <= target < len(rows) or not rows[target][3]:
+                return
+        else:
+            blocks = []
+            for number, row in enumerate(rows):
+                if row[3] and blocks:
+                    blocks[-1].append(row)
+                    continue
+                if number == index:
+                    position = len(blocks)
+                blocks.append([row])
+            target = position + step
+            if not 0 <= target < len(blocks):
+                return
+        blocks[position], blocks[target] = blocks[target], blocks[position]
+        self.rows = [row for block in blocks for row in block]
         # Write a position for *every* row, not just the two that swapped:
         # a partial ordering would let untouched rows fall to the end, which
         # is not what moving one row up should do.

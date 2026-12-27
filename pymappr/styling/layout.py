@@ -15,7 +15,7 @@ from pymappr.files.projects import DatasetEntry
 from pymappr.styling.legend import (LegendOptions, format_count, is_hidden,
                                     legend_counts, legend_sections,
                                     manual_order, order_labels, override_label)
-from pymappr.styling.styles import (PointStyle, apply_override,
+from pymappr.styling.styles import (BLANK_GROUP, PointStyle, apply_override,
                                     attribute_style_maps, default_styles,
                                     group_points, open_form, owner_map,
                                     resolve_nesting, row_key,
@@ -268,11 +268,12 @@ def _plain_layout(entry, shown, palette, palette_offset, multi, used,
             # With several datasets, a lone "All points" group takes its
             # dataset's name and a label another dataset already used gets
             # the name appended. A row the user named is left alone.
-            display = label
+            display = (options.blank_label or label if label == BLANK_GROUP
+                       else label)
             if multi and label == "All points":
                 display = entry.name
-            elif multi and label in used:
-                display = f"{label} ({entry.name})"
+            elif multi and display in used:
+                display = f"{display} ({entry.name})"
         used.add(display)
         if options.counts:
             display = format_count(display, len(sub), total,
@@ -394,6 +395,8 @@ def editor_rows(entry: DatasetEntry, options: LegendOptions,
         for value, color in color_map.items():
             rows.append((row_key("color", value), value,
                          PointStyle(color=color, marker="Circle"), 0))
+            heading = entry.legend_overrides.get(row_key("color", value))
+            color = (heading or {}).get("color") or color
             rows += _ordered(
                 [(row_key("pair", value, kid), kid,
                   PointStyle(color=color, marker=symbol_map[kid]), 1)

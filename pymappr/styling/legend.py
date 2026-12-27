@@ -403,8 +403,9 @@ def _nested_sections(frame, color_key, symbol_key, color_map, symbol_map,
     # take colours off the legend that are still drawn on the map.
     filtering = shown_symbols is not None
     for value in parents:
-        color = color_map[value]
         parent = parent_of.get(value)
+        # The points' colour too: see styles._override_for.
+        color = (parent or {}).get("color") or color_map[value]
         kids = children.get(value, [])
         if shown_colors is not None and value not in shown_colors:
             continue

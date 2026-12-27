@@ -251,3 +251,89 @@ def test_an_extent_across_the_antimeridian_frames_just_that(projection):
     x0, x1 = r.ax.get_xlim()
     # A small window onto the Pacific, not the whole world.
     assert (x1 - x0) < r.proj.world_width / 8
+
+
+def _squareness(r) -> float:
+    pos = r.ax.get_position()
+    width, height = r.fig.get_size_inches()
+    (x0, x1), (y0, y1) = r.get_view()
+    return ((x1 - x0) / (pos.width * width)
+            / ((y1 - y0) / (pos.height * height)))
+
+
+@pytest.mark.parametrize("projection", ["Equirectangular", "Robinson",
+                                        "Lambert: S. America"])
+@pytest.mark.parametrize("size", [(14.0, 6.0), (6.0, 7.0), (9.0, 6.5)])
+def test_a_view_from_a_window_of_another_shape_is_not_stretched(projection,
+                                                                size):
+    saved = _renderer(*size)
+    saved.set_projection(projection)
+    saved.set_extent((-72, -52, -30, -8))
+    (x0, x1), (y0, y1) = saved.get_view()
+    opened = _renderer()
+    opened.set_projection(projection)
+    opened.restore_view((x0, x1), (y0, y1))
+    assert _squareness(opened) == pytest.approx(1.0, abs=0.002)
+    (nx0, nx1), (ny0, ny1) = opened.get_view()
+    slack = (x1 - x0) * 1e-6
+    assert nx0 <= x0 + slack and nx1 >= x1 - slack
+    assert ny0 <= y0 + slack and ny1 >= y1 - slack
+
+
+@pytest.mark.parametrize("projection", ["Equirectangular", "Robinson",
+                                        "Lambert: S. America",
+                                        "Globe (Orthographic)"])
+def test_relaunching_in_the_same_window_keeps_the_view(projection):
+    # The session is restored before the window has its real size.
+    saved = _renderer(14.0, 6.0)
+    saved.set_projection(projection)
+    saved.set_extent((-72, -52, -30, -8))
+    first = view = saved.get_view()
+    for _launch in range(3):
+        r = _renderer(9.0, 6.5)
+        r.set_projection(projection)
+        r.restore_view(*view)
+        for size in ((11.0, 6.5), (14.0, 6.0)):
+            r.fig.set_size_inches(*size)
+            r._on_resize(None)
+        view = r.get_view()
+    for old, new in zip(first, view):
+        assert new == pytest.approx(old)
+
+
+def test_a_resize_after_moving_the_map_does_not_bring_the_saved_view_back():
+    r = _renderer(9.0, 6.5)
+    r.restore_view((-100, -20), (-20, 10))
+    r.set_view((0, 40), (30, 60))
+    r.fig.set_size_inches(14.0, 6.0)
+    r._on_resize(None)
+    assert r.get_view()[1] == pytest.approx((30, 60))
+
+
+def test_a_whole_world_is_restored_whole():
+    r = _renderer()
+    r.restore_view((-180, 180), (-90, 90))
+    assert r.get_view() == ((-180, 180), (-90, 90))
+
+
+def test_an_area_the_projection_cannot_show_gives_its_whole_region():
+    r = _renderer()
+    r.set_projection("Lambert: N. America")
+    r.set_extent((112, 154, -39, -11))
+    (x0, x1), (y0, y1) = r.get_view()
+    assert x1 > x0 and y1 > y0
+
+
+@pytest.mark.parametrize("projection", ["Equirectangular",
+                                        "Lambert: S. America"])
+def test_the_grids_labels_do_not_squash_the_map(projection):
+    r = _renderer()
+    r.set_projection(projection)
+    r.set_extent((-72, -52, -30, -8))
+    before = r.get_view()
+    for interval in (10, None, 10):
+        r.set_graticule(interval)
+        assert _squareness(r) == pytest.approx(1.0, abs=1e-6)
+    r.set_graticule(None)
+    for old, new in zip(before, r.get_view()):
+        assert new == pytest.approx(old)

@@ -80,7 +80,7 @@ class StateMixin:
         xlim, ylim = view.get("xlim"), view.get("ylim")
         if (isinstance(xlim, (list, tuple)) and len(xlim) == 2
                 and isinstance(ylim, (list, tuple)) and len(ylim) == 2):
-            self.renderer.set_view(xlim, ylim)
+            self.renderer.restore_view(xlim, ylim)
         self.toolbar.update()
 
         self._sync_dataset_ui()

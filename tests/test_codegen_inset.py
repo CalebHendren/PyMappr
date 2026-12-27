@@ -316,15 +316,20 @@ def test_renderer_inset_reaches_the_exported_script():
     assert ns["INSET"]["box"]["target"] == export["box"]["target"]
 
 
-def test_code_export_dialog_hands_over_the_inset():
-    from pymappr.ui.code_export import CodeExportDialog
-
-    app = types.SimpleNamespace(
-        _collect_state=make_state,
-        renderer=types.SimpleNamespace(inset_export=inset_export))
-    dialog = types.SimpleNamespace(app=app)
-    state = CodeExportDialog._state(dialog)
-    assert state["inset_export"] == inset_export()
+def test_the_scripts_get_the_map_as_the_renderer_drew_it():
+    renderer = types.SimpleNamespace(
+        inset_export=lambda width: inset_export(),
+        export_margins=lambda width: (0.1, 0.1, 0.9, 0.9),
+        export_size_inches=lambda width: (4.0, 6.0))
+    state = make_state()
+    drawn, size = codegen.drawn_state(state, renderer, 17.0, filtered=True)
+    assert drawn["inset_export"] == inset_export()
+    assert drawn["export_margins"] == (0.1, 0.1, 0.9, 0.9)
+    assert size == (4.0, 6.0)
+    assert "inset_export" not in state
+    script = codegen.generate_code(drawn, [], "Python", figure_size=size)
+    assert "MARGINS = (0.1, 0.1, 0.9, 0.9)" in script
+    assert "every row is drawn" in script
 
 
 @run_r

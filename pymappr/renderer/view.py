@@ -58,6 +58,8 @@ class ViewMixin:
         self.proj = get_projection("Equirectangular")
         self._extent_request = "World"
         self._orientation = "landscape"
+        # What restore_view was given and what it showed, until the map moves.
+        self._restored_view: tuple | None = None
         self._graticule: float | None = None
         self._graticule_labels = True
         # Base axes margins currently in effect (with or without room for
@@ -145,6 +147,10 @@ class ViewMixin:
             extent = CONTINENT_EXTENTS[extent]
         x0, x1, y0, y1 = self.proj.project_extent(extent)
         wx0, wx1, wy0, wy1 = self.proj.bounds
+        if not (x1 > x0 and y1 > y0):
+            # An area the projection shows nothing of (Australia on a map of
+            # North America) projects to a line along its edge.
+            x0, x1, y0, y1 = self.proj.bounds
         world_w, world_h = wx1 - wx0, wy1 - wy0
 
         self._apply_axes_position()
@@ -278,7 +284,15 @@ class ViewMixin:
         map units square in either orientation."""
         if self._suspend_resize or self._in_limits_refresh:
             return
-        self._refit_view_to_box()
+        saved, fitted = self._restored_view or (None, None)
+        if saved and np.allclose(self.get_view(), fitted, rtol=1e-9, atol=0):
+            # Nobody has moved the map since it was opened: fit what was
+            # saved, not the wider view the last box needed, or the map would
+            # zoom out a little at every launch.
+            self.restore_view(*saved)
+        else:
+            self._restored_view = None
+            self._refit_view_to_box()
         self.redraw()
 
     def get_view(self) -> tuple[tuple[float, float], tuple[float, float]]:
@@ -291,6 +305,36 @@ class ViewMixin:
         with self._one_view_change():
             self.ax.set_xlim(tuple(xlim))
             self.ax.set_ylim(tuple(ylim))
+
+    def restore_view(self, xlim, ylim) -> None:
+        """:meth:`set_view` for a view from a map box that may have had
+        another shape (a project saved in a wider window): all of it is
+        shown, with more around it where this box has room, so that map
+        units stay square. A whole world fills the box, as ever."""
+        self._fit_saved_view(xlim, ylim)
+        self._restored_view = ((tuple(xlim), tuple(ylim)), self.get_view())
+
+    def _fit_saved_view(self, xlim, ylim) -> None:
+        self.set_view(xlim, ylim)
+        if self.proj.hemisphere:
+            self._frame_globe(keep_zoom=True)
+            return
+        self._apply_axes_position()
+        (x0, x1), (y0, y1) = self.get_view()
+        width, height = abs(x1 - x0), abs(y1 - y0)
+        _wx0, _wx1, wy0, wy1 = self.proj.bounds
+        shape = self._map_box_aspect() * height / max(width, 1e-12)
+        if (width >= self.proj.world_width * 0.999
+                or abs(shape - 1.0) < 1e-3):
+            return
+        if shape > 1.0:
+            half = min(width * shape, self.proj.world_width) / 2.0
+            middle = (x0 + x1) / 2.0
+            self.set_view((middle - half, middle + half), (y0, y1))
+        else:
+            half = min(height / shape, max(wy1 - wy0, height)) / 2.0
+            middle = (y0 + y1) / 2.0
+            self.set_view((x0, x1), (middle - half, middle + half))
 
     def zoom(self, factor: float, center: tuple[float, float] | None = None) -> None:
         """Zoom the view by *factor* (>1 zooms in), keeping *center* (map
@@ -455,9 +499,9 @@ class ViewMixin:
         center past the antimeridian, shift it one world-width back. The
         neighbouring world copies keep the map seamless while crossing.
 
-        The orthographic globe is a disk, not a repeating strip, so it does
-        not wrap."""
-        if self._in_wrap or self.proj.hemisphere:
+        The orthographic globe is a disk and a regional map one region, not
+        a repeating strip, so they do not wrap."""
+        if self._in_wrap or not self.proj.repeats:
             return
         wx0, wx1 = self.proj.bounds[0], self.proj.bounds[1]
         world_w = wx1 - wx0
@@ -523,6 +567,10 @@ class ViewMixin:
             legend.remove()
 
     def _rebuild_scene(self, respin: bool = False) -> None:
+        # A grid every ten degrees is one every ten metres on the new axes:
+        # let go of it before anything can draw.
+        for axis in (self.ax.xaxis, self.ax.yaxis):
+            axis.set_major_locator(AutoLocator())
         # Move the camera into the new projection's coordinates first:
         # everything downstream (graticule locators, label culling) reads
         # the axis limits. A *respin* only re-centred the globe, so the view
@@ -554,8 +602,7 @@ class ViewMixin:
         self._refresh_inset()
 
     def _offsets(self) -> tuple[float, ...]:
-        # The orthographic globe is a single disk: no wrap-around copies.
-        if self.proj.hemisphere:
+        if not self.proj.repeats:
             return (0.0,)
         world_w = self.proj.world_width
         return tuple(k * world_w for k in _WRAP_OFFSETS)
@@ -579,6 +626,11 @@ class ViewMixin:
         self._graticule = interval
         self._graticule_labels = show_labels
         self._apply_graticule()
+        # The labels take their room from the map box. A whole world goes on
+        # filling it.
+        x0, x1 = self.ax.get_xlim()
+        if abs(x1 - x0) < self.proj.world_width * 0.999:
+            self._refit_view_to_box()
 
     def _apply_graticule(self) -> None:
         for artist in self._artists.pop("graticule", []):
@@ -622,20 +674,22 @@ class ViewMixin:
         self._axes_margins = (MARGINS_WITH_TICKS if labels_on
                               else MARGINS_PLAIN)
         self._apply_axes_position()
-        # The map box changed shape, and the inset is sized against it.
+        # The map box changed shape: other labels fit, and the inset is
+        # sized against it.
+        self._refresh_labels()
         self._refresh_inset()
 
     def _projected_graticule(self) -> list:
         """Graticule drawn as projected polylines (curved projections)."""
         step = self._graticule
-        max_lat = self.proj.max_lat
+        min_lat, max_lat = self.proj.min_lat, self.proj.max_lat
         segments = []
         for lon in np.arange(-180, 180 + step / 2, step):
-            lats = np.linspace(-max_lat, max_lat, 91)
+            lats = np.linspace(min_lat, max_lat, 91)
             xs, ys = self.proj.forward(np.full_like(lats, lon), lats)
             segments.append(np.column_stack([xs, ys]))
         for lat in np.arange(-90, 90 + step / 2, step):
-            if abs(lat) > max_lat:
+            if not min_lat <= lat <= max_lat:
                 continue
             # Traced across the region around the centre: from -180 to 180
             # a regional projection would wrap part of the line round to
@@ -770,12 +824,31 @@ class ViewMixin:
         try:
             self.fig.set_size_inches(new_w, new_h, forward=False)
             self.ax.set_position(list(rect))
+            self._place_for_size()
             yield
         finally:
             self.fig.set_size_inches(*old_size, forward=False)
             self.ax.set_position(list(old_bounds))
+            self._place_for_size()
             self._suspend_resize = was_suspended
             self.redraw()
+
+    def _place_for_size(self) -> None:
+        """Place again what is laid out by the size of its lettering, which
+        keeps its points while the map around it grows or shrinks: labels
+        that no longer fit give way, and the inset and the legend step
+        clear of the scale bar."""
+        self._refresh_labels()
+        self._apply_scale_bar()
+        self._refresh_inset()
+        self._update_legend()
+
+    def export_margins(self, width_cm: float | None = None
+                       ) -> tuple[float, float, float, float]:
+        """The saved image's axes box as figure fractions (left, bottom,
+        right, top), for the code export."""
+        _size, (x, y, width, height) = self._export_geometry(width_cm)
+        return x, y, x + width, y + height
 
     def _save_tiff(self, path: str, dpi: int) -> None:
         """Write a TIFF the way journals ask for one (Zootaxa, Phytotaxa):

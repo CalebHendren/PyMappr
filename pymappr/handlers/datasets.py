@@ -308,7 +308,8 @@ class DatasetsMixin:
                 continue
             load = marker_load(entry.dataset.frame,
                                column_key(entry, entry.color_by),
-                               symbol_key, options.hierarchy)
+                               symbol_key, options.hierarchy,
+                               self._palette())
             if load > worst:
                 worst, worst_entry = load, entry
         if worst > LEGIBLE_MARKER_LIMIT and worst_entry is not None:

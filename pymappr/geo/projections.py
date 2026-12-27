@@ -69,6 +69,10 @@ GLOBE = "Globe (Orthographic)"
 # horizon for the transform to blow up. Public: the code export bakes the
 # same radius into the script it writes.
 CAP_CLIP_RADIUS = 88.0
+# How much is cut away around the point opposite an azimuthal map's centre.
+# That one point becomes the map's whole rim, so a polygon holding it (an
+# ocean, usually) would come out inside out.
+_ANTIPODE_RADIUS = 20.0
 # The drawn globe outline (and the projected bounds) sit just inside the
 # exact horizon, where the forward transform is still finite everywhere.
 _HORIZON_RADIUS = 89.9
@@ -159,6 +163,27 @@ class Projection:
     def world_width(self) -> float:
         return self.bounds[1] - self.bounds[0]
 
+    @property
+    def repeats(self) -> bool:
+        """Whether the map goes on past its left and right edges, as a
+        world map does. A globe is one disk, and a regional map one
+        region: a copy of it alongside would lie over its neighbours."""
+        return not self.hemisphere and not self.is_regional
+
+    @property
+    def cut(self) -> tuple[float, ...] | None:
+        """Where a regional map has to be cut open before it is drawn:
+        ``(lon,)``, the meridian a cone is slit along, or ``(lon, lat,
+        radius)``, the cap opposite an azimuthal map's centre. None for
+        the rest."""
+        definition = LAMBERT_DEFS.get(self.name)
+        if definition is None:
+            return None
+        opposite = (self.lon_0 + 360.0) % 360.0 - 180.0
+        if definition.proj == "lcc":
+            return (opposite,)
+        return opposite, -self.lat_0, _ANTIPODE_RADIUS
+
     def clip_shape(self):
         """Lon/lat geometry vector layers are clipped to before
         reprojection (a shapely geometry), or None to leave them whole.
@@ -166,13 +191,11 @@ class Projection:
         The Globe clips to its visible spherical cap - the far hemisphere
         projects to infinity - and regional (Lambert) projections to their
         latitude band, so the singular pole never reaches the reprojected
-        geometry."""
+        geometry, less their :attr:`cut`."""
         if self.hemisphere:
             return _cap_clip(self.lon_0, self.lat_0)
         if self.is_regional:
-            from shapely.geometry import box
-
-            return box(-180.0, self.min_lat, 180.0, self.max_lat)
+            return _band_clip(self.min_lat, self.max_lat, self.cut)
         return None
 
     def label_region(self):
@@ -252,6 +275,27 @@ class Projection:
             return _transformer(self.crs).transform(
                 xs, ys, direction="INVERSE")
 
+    def forward_repeated(self, lons, lats,
+                         clamp: bool = True) -> tuple[np.ndarray, np.ndarray]:
+        """:meth:`forward` for longitudes past +/-180, which land on the
+        copy of the world drawn there instead of back on the first."""
+        if not self.repeats:
+            return self.forward(lons, lats, clamp)
+        lons = np.asarray(lons, dtype=float)
+        turns = np.floor((lons + 180.0) / 360.0)
+        xs, ys = self.forward(lons - turns * 360.0, lats, clamp)
+        return xs + turns * self.world_width, ys
+
+    def inverse_repeated(self, xs, ys) -> tuple[np.ndarray, np.ndarray]:
+        """:meth:`inverse` for a view reaching onto the neighbouring copies
+        of the world: longitudes run on past +/-180 there."""
+        if not self.repeats:
+            return self.inverse(xs, ys)
+        xs = np.asarray(xs, dtype=float)
+        turns = np.floor((xs - self.bounds[0]) / self.world_width)
+        lons, lats = self.inverse(xs - turns * self.world_width, ys)
+        return lons + turns * 360.0, lats
+
     def ground_distance(self, x0: float, y0: float,
                         x1: float, y1: float) -> float:
         """Distance on the ground, in metres, between two points given in map
@@ -274,6 +318,19 @@ class Projection:
         _, _, metres = _geod().inv(lons[0], lats[0], lons[1], lats[1])
         return abs(float(metres))
 
+    def _region_lons(self, west: float, east: float) -> tuple[float, float]:
+        """The part of a west-east run that a regional map shows, given
+        around its centre. A run the map shows nothing of is left alone."""
+        low = self.lon_0 - self.lon_halfspan
+        high = self.lon_0 + self.lon_halfspan
+        if east - west >= 360.0:
+            return low, high
+        middle = (west + east) / 2.0
+        near = self.lon_0 + (middle - self.lon_0 + 180.0) % 360.0 - 180.0
+        start = max(west + near - middle, low)
+        stop = min(east + near - middle, high)
+        return (start, stop) if start < stop else (west, east)
+
     def project_extent(self, extent) -> tuple[float, float, float, float]:
         """Project a (lon0, lon1, lat0, lat1) box to a projected bbox.
 
@@ -284,6 +341,11 @@ class Projection:
         if self.crs is None:
             return x0, x1, y0, y1
         seam = self.lon_0 + 180.0
+        if x1 - x0 < 360.0 and not self.hemisphere:
+            # Longitudes run on past +/-180 on the copies of the world; start
+            # from the one the map is centred on.
+            turn = np.floor((x0 - seam + 360.0) / 360.0) * 360.0
+            x0, x1 = float(x0 - turn), float(x1 - turn)
         if not self.hemisphere and self.lon_halfspan >= 180.0 and x1 > seam:
             # A box across the antimeridian, its east edge given past 180:
             # that part is drawn on the world copy one world-width east.
@@ -294,6 +356,8 @@ class Projection:
                     min(west[2], east[2]), max(west[3], east[3]))
         y0 = max(y0, self.min_lat)
         y1 = min(y1, self.max_lat)
+        if self.lon_halfspan < 180.0:
+            x0, x1 = self._region_lons(x0, x1)
         n = 40
         if self.hemisphere:
             # The box edges may lie entirely on the far hemisphere (a
@@ -371,20 +435,22 @@ def _cap_ring(lon_0: float, lat_0: float, radius_deg: float,
 
 
 @lru_cache(maxsize=16)
-def _cap_clip(lon_0: float, lat_0: float):
-    """The visible spherical cap around (lon_0, lat_0) as lon/lat geometry
-    for clipping vector layers, with +/-360 degree copies so caps crossing
-    the antimeridian still cover data stored in [-180, 180]."""
+def _cap_clip(lon_0: float, lat_0: float,
+              radius: float = CAP_CLIP_RADIUS):
+    """The spherical cap around (lon_0, lat_0), by default the visible one,
+    as lon/lat geometry for clipping vector layers, with +/-360 degree
+    copies so caps crossing the antimeridian still cover data stored in
+    [-180, 180]."""
     from shapely import affinity
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
 
-    lons, lats = _cap_ring(lon_0, lat_0, CAP_CLIP_RADIUS)
-    if lat_0 + CAP_CLIP_RADIUS >= 90.0:  # cap encloses the north pole
+    lons, lats = _cap_ring(lon_0, lat_0, radius)
+    if lat_0 + radius >= 90.0:  # cap encloses the north pole
         order = np.argsort(lons)
         shell = list(zip(lons[order], lats[order]))
         shell += [(lon_0 + 180.0, 90.0), (lon_0 - 180.0, 90.0)]
-    elif lat_0 - CAP_CLIP_RADIUS <= -90.0:  # ... the south pole
+    elif lat_0 - radius <= -90.0:  # ... the south pole
         order = np.argsort(lons)
         shell = list(zip(lons[order], lats[order]))
         shell += [(lon_0 + 180.0, -90.0), (lon_0 - 180.0, -90.0)]
@@ -393,6 +459,23 @@ def _cap_clip(lon_0: float, lat_0: float):
     cap = Polygon(shell).buffer(0)  # heal numerical self-touches
     return unary_union([affinity.translate(cap, xoff=off)
                         for off in (-360.0, 0.0, 360.0)])
+
+
+@lru_cache(maxsize=16)
+def _band_clip(min_lat: float, max_lat: float, cut):
+    """A regional map's latitude band as lon/lat geometry, less *cut* (see
+    :attr:`Projection.cut`)."""
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+
+    band = box(-180.0, min_lat, 180.0, max_lat)
+    if cut is None:
+        return band
+    if len(cut) == 3:
+        return band.difference(_cap_clip(*cut))
+    return band.difference(unary_union([
+        box(cut[0] + turn - 1e-6, -90.0, cut[0] + turn + 1e-6, 90.0)
+        for turn in (-360.0, 0.0, 360.0)]))
 
 
 @lru_cache(maxsize=16)
@@ -452,7 +535,8 @@ def _build_lambert(name: str, lon_0: float | None,
     bounds = _bounds_from_grid(crs, lon0 - d.lon_halfspan,
                                lon0 + d.lon_halfspan, d.lat_min, d.lat_max)
     return Projection(name=name, crs=crs, max_lat=d.lat_max, min_lat=d.lat_min,
-                      bounds=bounds, lon_0=lon0, lon_halfspan=d.lon_halfspan)
+                      bounds=bounds, lon_0=lon0, lon_halfspan=d.lon_halfspan,
+                      lat_0=lat0)
 
 
 # Bounded: every globe spin step and Lambert origin edit is a new projection.

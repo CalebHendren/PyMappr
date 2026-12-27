@@ -115,7 +115,7 @@ _ZIP_MAGIC = b"PK\x03\x04"
 
 def download(scale: str, category: str, name: str, dest: Path,
              retries: int = 3) -> Path:
-    if dest.exists() and dest.stat().st_size > 0:
+    if dest.exists() and zipfile.is_zipfile(dest):
         print(f"  cached   {dest.name}")
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -130,7 +130,10 @@ def download(scale: str, category: str, name: str, dest: Path,
                         open(tmp, "wb") as out:
                     while chunk := resp.read(1 << 20):
                         out.write(chunk)
-                tmp.rename(dest)
+                # A connection that closes early ends the read quietly.
+                if not zipfile.is_zipfile(tmp):
+                    raise OSError("incomplete download")
+                tmp.replace(dest)
                 return dest
             except Exception as exc:  # noqa: BLE001 - retry any network failure
                 last_exc = exc

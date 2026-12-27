@@ -66,6 +66,20 @@ def generate_working_directory(state: dict, entries, language: str,
 
 # ----------------------------------------------------------------- entry
 
+def drawn_state(state: dict, renderer, width_cm: float | None = None,
+                filtered: bool = False) -> tuple[dict, tuple[float, float]]:
+    """*state* with what only the renderer knows about the map it drew - the
+    inset's resolved region, and the margins of a saved image - and that
+    image's size in inches, for the functions below. *filtered* says that
+    the map leaves some rows out, which the scripts do not."""
+    state = dict(state)
+    state["inset_export"] = renderer.inset_export(width_cm)
+    state["export_margins"] = renderer.export_margins(width_cm)
+    state["filtered"] = filtered
+    width, height = renderer.export_size_inches(width_cm)
+    return state, (float(width), float(height))
+
+
 def generate_code(state: dict, entries, language: str,
                   project_name: str = "Untitled",
                   figure_size: tuple[float, float] | None = None) -> str:

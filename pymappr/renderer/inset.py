@@ -18,7 +18,9 @@ import math
 
 import matplotlib.transforms as mtransforms
 import numpy as np
+from matplotlib.collections import PathCollection
 from matplotlib.patches import Polygon
+from matplotlib.path import Path
 
 from pymappr.geo.layers import LAYER_SPECS
 from pymappr.geo.projections import GLOBE, get_projection
@@ -79,6 +81,7 @@ class InsetMixin:
         # keep beyond; None when it can sit anywhere.
         self._inset_clear: tuple[str, float] | None = None
         self._inset_drag: dict | None = None
+        self._inset_keepout = None
         # Bumped whenever the points are redrawn, so the inset redraws its.
         self._points_version = 0
 
@@ -107,7 +110,7 @@ class InsetMixin:
         x0, x1 = sorted(self.ax.get_xlim())
         y0, y1 = sorted(self.ax.get_ylim())
         gx, gy = np.meshgrid(np.linspace(x0, x1, 25), np.linspace(y0, y1, 25))
-        lons, lats = self.proj.inverse(gx.ravel(), gy.ravel())
+        lons, lats = self.proj.inverse_repeated(gx.ravel(), gy.ravel())
         lons, lats = np.asarray(lons, float), np.asarray(lats, float)
         good = (np.isfinite(lons) & np.isfinite(lats)
                 & (np.abs(lons) < 1e6) & (np.abs(lats) <= 90.0))
@@ -118,8 +121,8 @@ class InsetMixin:
                   float(lats.min()), float(lats.max()))
         if extent[1] - extent[0] > 300.0:
             extent = (-180.0, 180.0, extent[2], extent[3])
-        clon, clat = self.proj.inverse(np.array([(x0 + x1) / 2.0]),
-                                       np.array([(y0 + y1) / 2.0]))
+        clon, clat = self.proj.inverse_repeated(np.array([(x0 + x1) / 2.0]),
+                                                np.array([(y0 + y1) / 2.0]))
         clon, clat = float(np.asarray(clon)[0]), float(np.asarray(clat)[0])
         if not (math.isfinite(clon) and math.isfinite(clat)):
             clon, clat = float(lons.mean()), float(lats.mean())
@@ -246,9 +249,30 @@ class InsetMixin:
                 self._build_inset(zoom)
                 self._inset_key = key
             self._draw_inset_box(view)
+        self._keep_legend_off_inset()
         if self._inset_clear != before:
             # A legend in the inset's corner moves to keep it in view.
             self._update_legend()
+
+    def _keep_legend_off_inset(self) -> None:
+        """Stand unseen points where the inset is. A legend placed at the
+        "best" spot goes where it covers the fewest points, and matplotlib
+        does not look at child axes."""
+        if self._inset_keepout is not None:
+            self._inset_keepout.remove()
+            self._inset_keepout = None
+        if self._inset_ax is None:
+            return
+        points = sum(len(lons) for _l, _s, lons, _lats in self._point_groups)
+        side = math.ceil(math.sqrt(points + 1000))
+        x, y, width, height = self._inset_rect
+        gx, gy = np.meshgrid(np.linspace(x, x + width, side),
+                             np.linspace(y, y + height, side))
+        self._inset_keepout = PathCollection(
+            [Path.unit_circle()], sizes=[1.0], visible=False,
+            offsets=np.column_stack([gx.ravel(), gy.ravel()]),
+            offset_transform=self.ax.transAxes)
+        self.ax.add_collection(self._inset_keepout, autolim=False)
 
     def _remove_inset(self) -> None:
         if self._inset_ax is not None:
@@ -293,8 +317,12 @@ class InsetMixin:
                 spine.set_edgecolor("#000000")
         for source, kwargs in self._inset_layers(opts):
             gdf = self._inset_frame_data(source, zoom)
-            if gdf is not None and len(gdf):
-                gdf.plot(ax=ax, aspect=None, **kwargs)
+            if gdf is None or not len(gdf):
+                continue
+            for offset in self._inset_offsets():
+                part = self._inset_part(gdf, offset)
+                if len(part):
+                    part.plot(ax=ax, aspect=None, **kwargs)
         ax.set_xlabel("")
         ax.set_ylabel("")
         if proj.hemisphere:
@@ -332,21 +360,43 @@ class InsetMixin:
         return layers
 
     def _inset_frame_data(self, source: str, zoom: float):
-        """*source* in the inset's projection, cut to the part in view so a
-        detailed layer (counties) does not draw the whole world."""
+        """*source* in the inset's projection."""
         proj = self._inset_proj
-        gdf = self.store.frame_projected(source, proj.crs, proj.max_lat,
-                                         zoom=zoom,
-                                         clip_shape=proj.clip_shape())
-        if proj.hemisphere or gdf is None or not len(gdf):
+        return self.store.frame_projected(source, proj.crs, proj.max_lat,
+                                          zoom=zoom,
+                                          clip_shape=proj.clip_shape())
+
+    def _inset_part(self, gdf, offset: float):
+        """The part of *gdf* in the inset's view when drawn *offset* to the
+        right, so a detailed layer (counties) does not draw the whole
+        world."""
+        if self._inset_proj.hemisphere:
             return gdf
         x0, x1, y0, y1 = self._inset_limits
         mx, my = (x1 - x0) * 0.05, (y1 - y0) * 0.05
-        return gdf.cx[x0 - mx:x1 + mx, y0 - my:y1 + my]
+        part = gdf.cx[x0 - mx - offset:x1 + mx - offset, y0 - my:y1 + my]
+        if offset and len(part):
+            part = part.set_geometry(part.geometry.translate(xoff=offset))
+        return part
+
+    def _inset_offsets(self) -> tuple[float, ...]:
+        """How far to the side each copy of the world is that the inset
+        shows part of: an inset over Fiji needs two."""
+        proj = self._inset_proj
+        if not proj.repeats:
+            return (0.0,)
+        x0, x1 = self._inset_limits[:2]
+        west, east = proj.bounds[:2]
+        width = proj.world_width
+        return tuple(turn * width for turn in (-1, 0, 1)
+                     if west + turn * width < x1 and east + turn * width > x0)
 
     def _draw_inset_points(self, ax, proj) -> None:
         for _label, style, lons, lats in self._point_groups:
             xs, ys = proj.forward(lons, lats, clamp=False)
+            offsets = self._inset_offsets()
+            xs = np.concatenate([xs + offset for offset in offsets])
+            ys = np.tile(ys, len(offsets))
             face, edge, width = self._marker_paint(style)
             ax.scatter(xs, ys, s=max(style.size * INSET_POINT_SCALE, 3.0),
                        c=face, marker=style.mpl_marker, edgecolors=edge,
@@ -364,6 +414,15 @@ class InsetMixin:
         ys = np.concatenate([np.full_like(t, y0), y0 + (y1 - y0) * t,
                              np.full_like(t, y1), y1 - (y1 - y0) * t])
         return xs, ys
+
+    @staticmethod
+    def _nearest_copy(proj, xs, limits) -> np.ndarray:
+        """*xs* on the copy of the world nearest the middle of *limits*."""
+        xs = np.asarray(xs, dtype=float)
+        if not proj.repeats or not np.isfinite(xs).any():
+            return xs
+        away = sum(limits) / 2.0 - (np.nanmin(xs) + np.nanmax(xs)) / 2.0
+        return xs + round(away / proj.world_width) * proj.world_width
 
     def _inset_box_target(self, view) -> str | None:
         if not self._inset.box:
@@ -383,11 +442,16 @@ class InsetMixin:
         if target == "inset":
             x0, x1 = sorted(self.ax.get_xlim())
             y0, y1 = sorted(self.ax.get_ylim())
-            lons, lats = self.proj.inverse(*self._box_ring(x0, x1, y0, y1))
-            xs, ys = self._inset_proj.forward(lons, lats, clamp=False)
+            lons, lats = self.proj.inverse_repeated(
+                *self._box_ring(x0, x1, y0, y1))
+            xs, ys = self._inset_proj.forward_repeated(lons, lats,
+                                                       clamp=False)
+            xs = self._nearest_copy(self._inset_proj, xs,
+                                    self._inset_limits[:2])
         elif target == "main":
-            xs, ys = self.proj.forward(*self._box_ring(*self._inset_region),
-                                       clamp=False)
+            xs, ys = self.proj.forward_repeated(
+                *self._box_ring(*self._inset_region), clamp=False)
+            xs = self._nearest_copy(self.proj, xs, self.ax.get_xlim())
         else:
             return None
         return target, np.asarray(xs, float), np.asarray(ys, float)
@@ -415,15 +479,20 @@ class InsetMixin:
 
     # -------------------------------------------------------------- export
 
-    def inset_export(self) -> dict | None:
-        """Everything the code export needs to redraw the inset as it is on
-        screen, as plain JSON-able values, or None without an inset.
+    def inset_export(self, width_cm: float | None = None) -> dict | None:
+        """Everything the code export needs to redraw the inset as it is in
+        the saved image, at a print width of *width_cm* if given, as plain
+        JSON-able values, or None without an inset.
 
         The region, projection and box are resolved here rather than in the
         exported script, so the script needs no state or country lookup.
         """
         if self._inset_ax is None:
             return None
+        with self._cropped_for_export(width_cm):
+            return self._inset_values()
+
+    def _inset_values(self) -> dict:
         proj, opts = self._inset_proj, self._inset
         box = self.inset_box_xy()
 
@@ -438,7 +507,9 @@ class InsetMixin:
             "hemisphere": proj.hemisphere,
             "lon_0": proj.lon_0, "lat_0": proj.lat_0,
             "min_lat": proj.min_lat, "max_lat": proj.max_lat,
-            "lon_halfspan": proj.lon_halfspan,
+            "lon_halfspan": proj.lon_halfspan, "cut": proj.cut,
+            # How far to the side each copy of the world drawn is.
+            "offsets": list(self._inset_offsets()),
             "region": [float(v) for v in self._inset_region],
             "limits": [float(v) for v in self._inset_limits],
             # Without any export detail boost: the script picks its own.

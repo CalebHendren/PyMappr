@@ -100,7 +100,8 @@ load_natural_earth <- function(name, category, scale, member = NULL) {
   shp <- if (is.null(member)) paste0(stem, ".shp") else paste0(member, ".shp")
   folder <- extract_archive(zip_path, file.path("naturalearth_cache", stem),
                             shp)
-  data <- sf::read_sf(file.path(folder, shp))
+  data <- sf::st_read(file.path(folder, shp), quiet = TRUE,
+                      stringsAsFactors = FALSE)
   names(data) <- tolower(names(data))
   data
 }
@@ -143,6 +144,9 @@ find_column <- function(df, wanted, hints, what) {
   # Resolve a column by configured name, else by common-name hints.
   lowered <- tolower(trimws(names(df)))
   if (!is.null(wanted)) {
+    # Exactly first: "species" and "Species" can be two columns.
+    exact <- which(trimws(names(df)) == trimws(wanted))
+    if (length(exact) > 0) return(names(df)[exact[1]])
     hit <- which(lowered == tolower(trimws(wanted)))
     if (length(hit) > 0) return(names(df)[hit[1]])
     stop(sprintf("Column '%s' not found for %s; available: %s", wanted,
@@ -253,8 +257,8 @@ cap_ring <- function(lon0, lat0, radius, n) {
 }
 
 cap_polygon <- function(lon0, lat0, radius) {
-  # The visible spherical cap (a lon/lat polygon) for clipping to an
-  # orthographic globe's near hemisphere, with +/-360 copies so a cap
+  # A spherical cap (a lon/lat polygon), such as an orthographic globe's
+  # near hemisphere, with +/-360 copies so a cap
   # crossing the antimeridian still covers data stored in [-180, 180].
   ring <- cap_ring(lon0, lat0, radius, 181)
   lon <- ring[, 1]
@@ -279,7 +283,7 @@ cap_polygon <- function(lon0, lat0, radius) {
     sf::st_union(sf::st_sfc(parts, crs = "EPSG:4326"))))
 }
 
-clip_lonlat <- function(data, cap = NULL, band = NULL) {
+clip_lonlat <- function(data, cap = NULL, band = NULL, cut = NULL) {
   # Clip lon/lat data to a visible cap (lon0, lat0, radius) or a latitude
   # band (min, max) before it is reprojected; neither leaves it whole.
   # Clipped on the plane, like shapely in the app: Natural Earth polygons
@@ -296,7 +300,34 @@ clip_lonlat <- function(data, cap = NULL, band = NULL) {
   } else {
     return(data)
   }
-  suppressMessages(suppressWarnings(sf::st_intersection(data, shape)))
+  data <- suppressMessages(suppressWarnings(sf::st_intersection(data, shape)))
+  if (is.null(cut)) {
+    return(if (is.null(cap)) data else split_long_edges(data))
+  }
+  # A regional map is cut open along the meridian its cone is slit at, or
+  # around the point opposite its centre.
+  hole <- if (length(cut) == 3) {
+    cap_polygon(cut[1], cut[2], cut[3])
+  } else {
+    sf::st_union(do.call(c, lapply(c(-360, 0, 360), function(turn) {
+      sf::st_as_sfc(sf::st_bbox(
+        c(xmin = cut[1] + turn - 1e-6, ymin = -90,
+          xmax = cut[1] + turn + 1e-6, ymax = 90),
+        crs = sf::st_crs("EPSG:4326")))
+    })))
+  }
+  split_long_edges(
+    suppressMessages(suppressWarnings(sf::st_difference(data, hole))))
+}
+
+split_long_edges <- function(data) {
+  # An edge is reprojected by its two ends only and drawn straight between
+  # them, so none may be longer than a degree.
+  if (nrow(data) == 0) return(data)
+  # Without a CRS the length is in the data's own units, degrees.
+  flat <- sf::st_set_crs(sf::st_geometry(data), NA)
+  split <- sf::st_set_crs(sf::st_segmentize(flat, 1), "EPSG:4326")
+  sf::st_set_geometry(data, split)
 }
 
 to_map_crs <- function(data) {
@@ -304,7 +335,7 @@ to_map_crs <- function(data) {
   # cap / latitude band first; leave plain lon/lat data untouched.
   if (GEOGRAPHIC) return(data)
   band <- if (MAX_LAT < 90 || MIN_LAT > -90) c(MIN_LAT, MAX_LAT) else NULL
-  sf::st_transform(clip_lonlat(data, CLIP_CAP, band), MAP_CRS)
+  sf::st_transform(clip_lonlat(data, CLIP_CAP, band, CUT), MAP_CRS)
 }
 
 project_points <- function(data, clamp = TRUE) {
@@ -342,8 +373,9 @@ project_points <- function(data, clamp = TRUE) {
 
 wrap_offsets <- function() {
   # Horizontal world copies needed to cover the view (the app draws
-  # wrapped copies when the view crosses a world edge).
-  if (HEMISPHERE) return(0)
+  # wrapped copies when the view crosses a world edge). A globe and a
+  # regional map have none.
+  if (HEMISPHERE || LON_HALFSPAN < 180) return(0)
   width <- PROJ_X[2] - PROJ_X[1]
   offsets <- 0
   if (min(VIEW[1:2]) < PROJ_X[1]) offsets <- c(offsets, -width)
@@ -416,9 +448,10 @@ graticule_layers <- function() {
   if (!is.null(GRID_INTERVAL)) {
     lats <- seq(-90, 90, by = GRID_INTERVAL)
     meridians <- lapply(seq(-180, 180, by = GRID_INTERVAL), function(lon) {
-      sf::st_linestring(cbind(lon, seq(-MAX_LAT, MAX_LAT, length.out = 91)))
+      sf::st_linestring(cbind(lon, seq(MIN_LAT, MAX_LAT, length.out = 91)))
     })
-    parallels <- lapply(lats[abs(lats) <= MAX_LAT], function(lat) {
+    lats <- lats[lats >= MIN_LAT & lats <= MAX_LAT]
+    parallels <- lapply(lats, function(lat) {
       sf::st_linestring(cbind(seq(-180, 180, length.out = 181), lat))
     })
     grid <- sf::st_sf(geometry = sf::st_sfc(c(meridians, parallels),
@@ -563,8 +596,12 @@ point_layers <- function() {
 legend_anchor <- function(location) {
   # The panel corner (or edge midpoint) a matplotlib legend location sits
   # against. "best" picks a spot clear of the data in the app; ggplot2 has
-  # no equivalent, so it takes the upper right.
-  location <- switch(location, best = "upper right",
+  # no equivalent, so it takes the upper right, or the upper left when the
+  # inset map is there.
+  taken <- !is.null(INSET$clear) &&
+    identical(INSET$clear$corner, "upper right")
+  location <- switch(location, best = if (taken) "upper left" else
+                       "upper right",
                      right = "center right", center = "center center",
                      location)
   parts <- strsplit(location, " ")[[1]]
@@ -631,6 +668,11 @@ build_map <- function() {
   }
   if (!is.null(clear) && identical(clear$corner, LEGEND$location)) {
     position[2] <- clear$y + sign(0.5 - anchor[2]) * inset[2]
+  }
+  # A legend that was dragged stays where it was put.
+  if (!is.null(LEGEND$anchor)) {
+    anchor <- c(0, 0)
+    position <- LEGEND$anchor
   }
   p + theme_void() + theme(
     panel.background = element_rect(fill = "white", color = NA),
@@ -932,8 +974,20 @@ compass_layers <- function() {
 to_inset_crs <- function(data) {
   # A lon/lat layer in the inset's CRS, clipped first like the app: to the
   # globe's visible cap or the projection's latitude band.
-  data <- clip_lonlat(data, INSET$clip_cap, INSET$band)
-  if (INSET$geographic) data else sf::st_transform(data, INSET$crs)
+  data <- clip_lonlat(data, INSET$clip_cap, INSET$band, INSET$cut)
+  inset_copies(if (INSET$geographic) data else
+    sf::st_transform(data, INSET$crs))
+}
+
+inset_copies <- function(data) {
+  # `data` (in the inset's CRS) on each copy of the world the inset shows
+  # part of: one across the antimeridian needs two.
+  if (identical(INSET$offsets, 0) || nrow(data) == 0) return(data)
+  do.call(rbind, lapply(INSET$offsets, function(off) {
+    moved <- sf::st_set_crs(sf::st_geometry(data) + c(off, 0),
+                            sf::st_crs(data))
+    sf::st_set_geometry(data, moved)
+  }))
 }
 
 project_inset_points <- function(data) {
@@ -963,7 +1017,7 @@ inset_point_layers <- function() {
   # than on the map (point_scale of the marker area), with thinner
   # outlines, and no legend of their own.
   if (length(DATASETS) == 0) return(list())
-  points <- project_inset_points(load_all_points())
+  points <- inset_copies(project_inset_points(load_all_points()))
   if (nrow(points) == 0) return(list())
   keys <- as.character(points$key)
   pick <- function(values, default) {

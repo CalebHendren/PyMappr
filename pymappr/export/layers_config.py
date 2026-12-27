@@ -255,6 +255,8 @@ def _inset_config(state: dict) -> dict | None:
         "lon_0": lon_0, "lat_0": lat_0,
         "min_lat": min_lat, "max_lat": max_lat,
         "lon_halfspan": lon_halfspan, "hemisphere": hemisphere,
+        "cut": tuple(data["cut"]) if data.get("cut") else None,
+        "offsets": tuple(_num(v, 0.0) for v in data.get("offsets") or (0,)),
         "clip_cap": clip_cap, "band": band,
         "limits": [_num(v, 0.0) for v in data.get("limits", (0, 1, 0, 1))],
         "zoom": round(zoom, 4),

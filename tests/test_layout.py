@@ -255,3 +255,52 @@ def test_a_legend_with_its_title_off_has_none():
     off = with_default_title([entry], dataclasses.replace(
         LegendOptions(), show_title=False, title="Typed"))
     assert off.title is None
+
+
+def test_a_genus_given_a_colour_passes_it_to_its_species():
+    entry = beetles(group_by="", color_by="Genus", symbol_by="Species",
+                    legend_overrides={
+                        row_key("color", "Eleusis"): {"color": "#123456"}})
+    layout = layout_points([entry], LegendOptions(), DEFAULT_PALETTE)
+    drawn = {style.color for _label, style, rows in layout.groups
+             if (rows[column_key(entry, "Genus")] == "Eleusis").all()}
+    assert drawn == {"#123456"}
+    rows = editor_rows(entry, LegendOptions(), DEFAULT_PALETTE)
+    first = [style.color for _key, _value, style, depth in rows if depth]
+    assert first[0] == "#123456"
+    in_legend = {label: style.color
+                 for label, style, _depth in layout.sections[0][1]}
+    for species in entry.dataset.frame.loc[
+            entry.dataset.frame[column_key(entry, "Genus")] == "Eleusis",
+            column_key(entry, "Species")]:
+        assert in_legend[species] == "#123456"
+
+
+def test_the_blank_label_is_used_for_plain_groups_too():
+    import pandas as pd
+
+    frame = pd.DataFrame({"name1": ["Eleusis", ""], "lon": [1.0, 2.0],
+                          "lat": [3.0, 4.0]})
+    frame.attrs["name_labels"] = ["Genus"]
+    entry = DatasetEntry(dataset=PointDataset(frame, ""), name="d",
+                         group_by="Genus")
+    layout = layout_points([entry], LegendOptions(blank_label="Unidentified"),
+                           DEFAULT_PALETTE)
+    assert [label for label, *_ in layout.groups] == ["Eleusis",
+                                                      "Unidentified"]
+
+
+def test_blank_rows_of_two_datasets_are_told_apart():
+    import pandas as pd
+
+    entries = []
+    for name in ("A", "B"):
+        frame = pd.DataFrame({"name1": [name, ""], "lon": [1.0, 2.0],
+                              "lat": [3.0, 4.0]})
+        frame.attrs["name_labels"] = ["Genus"]
+        entries.append(DatasetEntry(dataset=PointDataset(frame, ""),
+                                    name=name, group_by="Genus"))
+    layout = layout_points(entries, LegendOptions(blank_label="Unknown"),
+                           DEFAULT_PALETTE)
+    assert [label for label, *_ in layout.groups] == [
+        "A", "Unknown", "B", "Unknown (B)"]

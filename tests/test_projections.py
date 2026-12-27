@@ -205,3 +205,54 @@ def test_non_finite_origin_falls_back_to_the_default():
             projection = get_projection(name, bad, bad)
             assert projection.crs == expected.crs
             assert np.isfinite(projection.bounds).all()
+
+
+# ------------------------------------------------ cutting a region open
+
+
+def test_an_ocean_keeps_its_place_on_every_regional_map():
+    # The world's ocean goes all the way round. Reprojected whole, it came
+    # out inside out: it covered the land and left the sea bare.
+    import geopandas as gpd
+    from shapely.geometry import Point, box
+
+    land = box(-10.0, 35.0, 40.0, 60.0)
+    ocean = gpd.GeoSeries([box(-180.0, -90.0, 180.0, 90.0).difference(land)],
+                          crs="EPSG:4326")
+    for name, lon_0, lat_0 in (("Lambert: Europe", None, None),
+                               ("Lambert: N. America", None, None),
+                               ("Lambert Azimuthal (custom)", 0.0, 30.0),
+                               ("Lambert Azimuthal (custom)", -100.0, 40.0),
+                               ("Lambert Azimuthal (custom)", 0.0, 90.0)):
+        proj = get_projection(name, lon_0, lat_0)
+        drawn = ocean.clip(proj.clip_shape()).segmentize(1.0).to_crs(proj.crs)
+        for lon, lat, wet in ((-30.0, 45.0, True), (-60.0, 38.0, True),
+                              (20.0, 50.0, False), (5.0, 45.0, False)):
+            x, y = proj.forward([lon], [lat])
+            covered = drawn.make_valid().contains(
+                Point(float(x[0]), float(y[0]))).any()
+            assert covered == wet, (name, lon_0, lat_0, lon, lat)
+
+
+def test_a_world_wide_box_shows_the_whole_of_a_region():
+    # "World" ran from 180W to 180E whatever the centre, which on a map
+    # centred on 100W is the same two edges in the wrong order.
+    proj = get_projection("Lambert Azimuthal (custom)", -100.0, 40.0)
+    x0, x1, _y0, _y1 = proj.project_extent((-180.0, 180.0, -90.0, 90.0))
+    assert x0 < 0 < x1
+    assert abs(x0 + x1) < 0.05 * (x1 - x0)
+
+
+def test_only_a_world_map_repeats():
+    assert get_projection("Robinson").repeats
+    assert not get_projection("Lambert: Europe").repeats
+    assert not get_projection("Globe (Orthographic)").repeats
+
+
+def test_longitudes_past_the_edge_land_on_the_next_copy_of_the_world():
+    proj = get_projection("Robinson")
+    xs, ys = proj.forward_repeated([179.0, 181.0], [0.0, 0.0])
+    assert xs[1] > xs[0]
+    lons, lats = proj.inverse_repeated(xs, ys)
+    np.testing.assert_allclose(lons, [179.0, 181.0], atol=1e-6)
+    np.testing.assert_allclose(lats, [0.0, 0.0], atol=1e-6)

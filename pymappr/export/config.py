@@ -239,6 +239,26 @@ def _inline_csv(entry) -> str:
         "\x00", "")
 
 
+def _pair(value) -> tuple[float, float] | None:
+    """A stored (x, y) as two numbers, or None."""
+    try:
+        x, y = (float(v) for v in value)
+    except (TypeError, ValueError):
+        return None
+    return (x, y) if math.isfinite(x) and math.isfinite(y) else None
+
+
+def _margins(value) -> tuple[float, float, float, float] | None:
+    """The (left, bottom, right, top) the app hands over, or None when it
+    does not make a box."""
+    try:
+        left, bottom, right, top = (round(float(v), 6) for v in value)
+    except (TypeError, ValueError):
+        return None
+    inside = 0.0 <= left < right <= 1.0 and 0.0 <= bottom < top <= 1.0
+    return (left, bottom, right, top) if inside else None
+
+
 def build_config(state: dict, entries, project_name: str = "map",
                  data_mode: str = "inline",
                  figure_size: tuple[float, float] | None = None) -> dict:
@@ -264,6 +284,10 @@ def build_config(state: dict, entries, project_name: str = "map",
     margins = MARGINS_WITH_TICKS if labels_on else MARGINS_PLAIN
 
     base_size = figure_size or DEFAULT_FIGSIZE
+    if figure_size is not None:
+        # The axes box as the app saves it: on a narrow map the margins keep
+        # their inches, so they take a bigger share of the width.
+        margins = _margins(state.get("export_margins")) or margins
     view, zoom = _view_and_zoom(state, base_size, margins)
     # Square map units: derive the figure height from the view aspect so
     # the exported geometry matches the app canvas (whose extent was
@@ -276,6 +300,8 @@ def build_config(state: dict, entries, project_name: str = "map",
     figsize = (round(float(base_size[0]), 3), round(float(fig_h), 3))
 
     layers, notes = _base_layers(m, zoom)
+    if state.get("filtered"):
+        notes.append("the filter bar's selection: every row is drawn")
     label_layers = _label_layers(m, zoom)
     options = LegendOptions.from_dict(legend)
     if not (options.title or "").strip():
@@ -301,6 +327,7 @@ def build_config(state: dict, entries, project_name: str = "map",
             "min_lat": projection.min_lat,
             "lon_0": projection.lon_0,
             "lon_halfspan": projection.lon_halfspan,
+            "cut": projection.cut,
             "hemisphere": projection.hemisphere,
         },
         "clip_cap": clip_cap,
@@ -328,7 +355,9 @@ def build_config(state: dict, entries, project_name: str = "map",
         # Straight from LegendOptions, so a new setting reaches the exported
         # script without another entry here. "title" is the resolved one.
         "legend": {**options.to_dict(), "title": title,
-                   "handle_text_pad": options.pad_for(sections is not None)},
+                   "handle_text_pad": options.pad_for(sections is not None),
+                   # Its lower-left corner in the map box, once dragged.
+                   "anchor": _pair(legend.get("anchor"))},
         "point_alpha": _num(state.get("point_alpha", 1.0), 1.0),
         "point_edge": {"color": str(edge.get("color") or POINT_EDGE_COLOR),
                        "width": _num(edge.get("width", POINT_EDGE_WIDTH),
