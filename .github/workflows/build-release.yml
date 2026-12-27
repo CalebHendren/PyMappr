@@ -493,7 +493,8 @@ jobs:
       # Signed with Sigstore: free, and with no private key to store or lose.
       # The signature names this workflow, and is logged publicly. Signing the
       # checksums as well covers the Windows and macOS files they list.
-      # Pinned to a commit, since it runs beside the release's write token.
+      # Pinned to a commit, as the release step is: both run beside the token
+      # that signs and the one that writes the release.
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
 
       - name: Sign the Linux packages and the checksums
@@ -511,7 +512,7 @@ jobs:
           done
 
       - name: Create or update release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3.1.1
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', steps.version.outputs.version) }}
           name: PyMappr ${{ steps.version.outputs.version }}
