@@ -19,7 +19,9 @@ PROJECTION_DEFS = {
     "Robinson": ("+proj=robin +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
     "Mollweide": ("+proj=moll +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
     "Natural Earth": ("+proj=natearth +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
-    "Winkel Tripel": ("+proj=wintri +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
+    # The standard parallel is Winkel's own, acos(2 / pi); PROJ takes 0.
+    "Winkel Tripel": ("+proj=wintri +lat_1=50.4597762522 +lon_0=0 "
+                      "+datum=WGS84 +units=m +no_defs", 90.0),
 }
 
 
@@ -315,11 +317,23 @@ class Projection:
         Returns NaN when either endpoint has no lon/lat - off the globe's
         visible disk, say - which callers must treat as "cannot measure here".
         """
-        lons, lats = self.inverse(np.array([x0, x1]), np.array([y0, y1]))
-        lons = np.asarray(lons, dtype=float)
-        lats = np.asarray(lats, dtype=float)
+        xs, ys = np.array([x0, x1], float), np.array([y0, y1], float)
+        if self.repeats:  # the same place on the first copy of the world
+            xs = self.bounds[0] + (xs - self.bounds[0]) % self.world_width
+        lons, lats = (np.asarray(v, dtype=float)
+                      for v in self.inverse(xs, ys))
         if not np.isfinite(lons).all() or not np.isfinite(lats).all():
             return float("nan")
+        # Outside the outline of Winkel Tripel or Natural Earth, PROJ answers
+        # with some other place, which does not project back to the point
+        # (nor to its twin on the opposite edge, the same meridian).
+        if self.crs is not None:
+            back_x, back_y = _transformer(self.crs).transform(lons, lats)
+            turns = np.round((back_x - xs) / self.world_width)
+            off = np.hypot(back_x - xs - turns * self.world_width,
+                           back_y - ys)
+            if not (off < self.world_width * 1e-4).all():
+                return float("nan")
         _, _, metres = _geod().inv(lons[0], lats[0], lons[1], lats[1])
         return abs(float(metres))
 
@@ -455,20 +469,55 @@ def _cap_clip(lon_0: float, lat_0: float,
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
 
-    lons, lats = _cap_ring(lon_0, lat_0, radius)
-    if lat_0 + radius >= 90.0:  # cap encloses the north pole
-        order = np.argsort(lons)
-        shell = list(zip(lons[order], lats[order]))
-        shell += [(lon_0 + 180.0, 90.0), (lon_0 - 180.0, 90.0)]
-    elif lat_0 - radius <= -90.0:  # ... the south pole
-        order = np.argsort(lons)
-        shell = list(zip(lons[order], lats[order]))
-        shell += [(lon_0 + 180.0, -90.0), (lon_0 - 180.0, -90.0)]
-    else:  # a closed ring away from both poles
+    if lat_0 + radius >= 90.0:      # cap encloses the north pole
+        shell = _pole_cap_shell(lon_0, lat_0, radius, north=True)
+    elif lat_0 - radius <= -90.0:   # ... the south pole
+        shell = _pole_cap_shell(lon_0, lat_0, radius, north=False)
+    else:                           # a closed ring away from both poles
+        lons, lats = _cap_ring(lon_0, lat_0, radius)
         shell = list(zip(lons, lats))
     cap = Polygon(shell).buffer(0)  # heal numerical self-touches
     return unary_union([affinity.translate(cap, xoff=off)
                         for off in (-360.0, 0.0, 360.0)])
+
+
+# Time and space O(n): n longitudes on the ring, fixed at 361.
+def _pole_cap_shell(lon_0: float, lat_0: float, radius: float,
+                    north: bool) -> list:
+    """The boundary of a cap that encloses a pole, as a lon/lat ring.
+
+    Such a cap is a "dome": for every longitude the boundary is the one
+    solution of the small-circle equation that lies in [-90, 90], and the
+    ring is closed along the pole itself. Sorting the traced ring by
+    longitude instead leaves a wedge over the pole's meridian that clips
+    away features the cap keeps - the globe lost a strip of borders
+    whenever its edge touched a pole.
+    """
+    phi0 = np.radians(lat_0)
+    r = np.radians(radius)
+    lons = lon_0 + np.linspace(-180.0, 180.0, 361)
+    dlon = np.radians(lons - lon_0)
+    a = np.sin(phi0)
+    b = np.cos(phi0) * np.cos(dlon)
+    c = np.cos(r)
+    magnitude = np.hypot(a, b)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        beta = np.arccos(np.clip(c / magnitude, -1.0, 1.0))
+    alpha = np.arctan2(a, b)
+    half = np.pi / 2.0
+    pole = half if north else -half
+    boundary = []
+    for plus, minus in zip(alpha + beta, alpha - beta):
+        # A solution outside [-90, 90] is the antipodal twin of the boundary
+        # point at longitude lon + 180: not on the cap at this longitude.
+        valid = [p for p in (plus, minus)
+                 if -half - 1e-9 <= p <= half + 1e-9]
+        boundary.append(pole if not valid else np.clip(
+            (min if north else max)(valid), -half, half))
+    shell = list(zip(lons, np.degrees(boundary)))
+    top = 90.0 if north else -90.0
+    shell += [(lon_0 + 180.0, top), (lon_0 - 180.0, top)]
+    return shell
 
 
 # Time O(n log n), space O(n), then O(1) while cached: n points on the cap that

@@ -504,3 +504,11 @@ def test_publication_preset_changes_only_real_legend_options():
     assert options.frame_edge_color == "#000000"
     # Settings the preset does not cover keep the user's values.
     assert (options.title, options.columns) == ("Species", 2)
+
+
+def test_one_column_for_colour_and_shape_is_counted():
+    frame = pd.DataFrame({"name1": ["a", "a", "b", None]})
+    counts = legend_counts(frame, "name1", "name1")
+    assert counts[("pair", "a", "a")] == 2
+    assert counts[("pair", "b", "b")] == counts[("pair", "", "")] == 1
+    assert counts[("total",)] == 4

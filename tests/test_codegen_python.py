@@ -24,8 +24,8 @@ def test_generated_python_functions_actually_run():
     spec = ns["DATASETS"][0]
     df = ns["load_points"](spec)
     assert len(df) == 2
-    assert list(df["_lon"]) == [-100.0, 140.0]
-    assert list(df["_lat"]) == [38.0, -25.0]
+    assert list(df["_map_lon"]) == [-100.0, 140.0]
+    assert list(df["_map_lat"]) == [38.0, -25.0]
 
     # Labels follow the group column and the label map.
     labels = ns["point_labels"](df, spec)

@@ -389,3 +389,9 @@ def test_the_export_has_the_inset_where_the_saved_image_has_it(store):
                                                                abs=1e-5)
     assert renderer.inset_export()["rect"][1] != pytest.approx(saved[1],
                                                                abs=1e-3)
+
+
+def test_an_inset_over_the_date_line_keeps_its_east_side(panel):
+    panel.set_inset_extent((170.0, 190.0, -25.0, -10.0))
+    options = panel.inset_options()
+    assert options.custom_extent == (170.0, 190.0, -25.0, -10.0)

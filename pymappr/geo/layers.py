@@ -398,7 +398,9 @@ class LayerStore:
                 pass
         import geopandas as gpd
 
-        gdf = gpd.read_file(path)
+        # "fix" closes a ring whose last point is not its first, as one in the
+        # biodiversity hotspots is; by default one such ring stops the read.
+        gdf = gpd.read_file(path, on_invalid="fix")
         gdf.columns = [c.lower() for c in gdf.columns]
         keep = [c for c in gdf.columns if c in _KEEP_COLUMNS]
         gdf = gdf[keep]

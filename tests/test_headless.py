@@ -13,12 +13,15 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from matplotlib.backend_bases import MouseEvent
 from PIL import Image
 
 from pymappr import __version__
 from pymappr import app as app_module
 from pymappr.files import presets, projects
+from pymappr.files.data_loader import load_csv
 from pymappr.geo.layers import LayerStore
+from pymappr.handlers import datasets
 from pymappr.headless import MapDocument, MapError, cli, mcp_server
 from pymappr.headless.settings import default_state
 
@@ -608,3 +611,109 @@ def test_the_server_speaks_only_the_protocol_on_stdout():
     replies = [json.loads(line) for line in done.stdout.splitlines()]
     assert [r["id"] for r in replies] == [1, "two"]
     assert done.returncode == 0
+
+
+@pytest.mark.parametrize("name", ["none", "None", "false", False])
+def test_none_turns_off_a_setting_that_has_off(store, name):
+    made = MapDocument(store)
+    made.set_all({"map.graticule": "10"})
+    made.set_all({"map.graticule": name})
+    assert made.settings["map"]["graticule"] == "Off"
+
+
+# --------------------------------------------------- clicking on a point
+
+def _click(app, lon, lat, slip=0):
+    """Press and let go over a place, *slip* pixels apart."""
+    ax, canvas = app.renderer.ax, app.canvas
+    x, y = ax.transData.transform(app.renderer.proj.forward(lon, lat))
+    for name, dx in (("button_press_event", 0), ("button_release_event",
+                                                 slip)):
+        event = MouseEvent(name, canvas, x + dx, y, button=1)
+        canvas.callbacks.process(name, event)
+
+
+def test_a_click_on_a_point_shows_its_record(app, tmp_path, monkeypatch):
+    path = tmp_path / "sites.csv"
+    path.write_text("Species,Site,lon,lat\nA,one,-20.123456789,10\n\n"
+                    "B,two,30,-10\nA,three,60,20\nB,top,60,20\n",
+                    encoding="utf-8")
+    shown = []
+    monkeypatch.setattr(datasets.messagebox, "showinfo",
+                        lambda _title, text, **_k: shown.append(text))
+    monkeypatch.setattr(app, "entries", [projects.DatasetEntry(
+        dataset=load_csv(str(path)), name="sites", group_by="Species")])
+    monkeypatch.setattr(app, "active", 0)
+    app.renderer.set_extent("World")
+    app._sync_dataset_ui()
+    app._push_points()
+    _click(app, -20.123456789, 10)
+    assert shown.pop() == ("sites\nRow 2 of the file\n\nSpecies: A\n"
+                           "Site: one\nLongitude: -20.12345679\n"
+                           "Latitude: 10")
+    _click(app, 30, -10)
+    assert "Row 4" in shown.pop()
+    # The one on top, and one dialog, not one for each.
+    _click(app, 60, 20)
+    assert "Site: top" in shown.pop() and not shown
+    # Not at sea, not after a drag, not with a tool in hand.
+    _click(app, -60, -30)
+    _click(app, 30, -10, slip=12)
+    app.toolbar.zoom()
+    _click(app, 30, -10)
+    app.toolbar.zoom()
+    assert not shown
+
+
+def test_a_point_changed_in_place_shows_its_new_record(app, tmp_path,
+                                                       monkeypatch):
+    """Points at the same places in the same style are not drawn again, so
+    the record must not be remembered with the drawing."""
+    shown = []
+    monkeypatch.setattr(datasets.messagebox, "showinfo",
+                        lambda _title, text, **_k: shown.append(text))
+    monkeypatch.setattr(app, "active", 0)
+    for note in ("before", "after"):
+        path = tmp_path / f"{note}.csv"
+        path.write_text(f"Note,lon,lat\n{note},5,5\n", encoding="utf-8")
+        monkeypatch.setattr(app, "entries", [projects.DatasetEntry(
+            dataset=load_csv(str(path)), name=note)])
+        app._sync_dataset_ui()
+        app._push_points()
+        _click(app, 5, 5)
+        assert f"Note: {note}" in shown.pop()
+
+
+def test_a_click_takes_the_point_under_it_not_a_close_neighbour(
+        app, tmp_path, monkeypatch):
+    """Their markers touch without covering each other's centre; matplotlib
+    counts both as hit."""
+    app.renderer.set_extent("World")
+    ax = app.renderer.ax
+    inverse = ax.transData.inverted()
+    x, y = ax.transData.transform(app.renderer.proj.forward(0, 0))
+    path = tmp_path / "close.csv"
+    lines = ["Site,lon,lat"]
+    for name, dx in (("left", 0), ("right", 7), ("far", 40), ("over", 41)):
+        lon, lat = app.renderer.proj.inverse(*inverse.transform((x + dx, y)))
+        lines.append(f"{name},{float(lon)},{float(lat)}")
+    path.write_text("\n".join(lines), encoding="utf-8")
+    monkeypatch.setattr(app, "active", 0)
+    for group_by in ("", "Site"):
+        monkeypatch.setattr(app, "entries", [projects.DatasetEntry(
+            dataset=load_csv(str(path)), name="close", group_by=group_by)])
+        app._push_points()
+        for dx, wanted in ((0, 1), (7, 2), (40, 4)):
+            event = MouseEvent("button_release_event", app.canvas, x + dx, y)
+            group, row = app.renderer._point_under(event)
+            assert app._drawn_rows[group][1][row] == wanted - 1
+
+
+def test_a_project_keeps_the_rows_of_the_file(store, tmp_path):
+    path = tmp_path / "a.csv"
+    path.write_text("Site,lon,lat\nA,1,2\n\nB,3,4\n", encoding="utf-8")
+    entry = projects.DatasetEntry(dataset=load_csv(str(path)), name="a")
+    saved = json.loads(json.dumps(projects.entry_to_dict(entry)))
+    assert projects.entry_from_dict(saved).dataset.source_rows == [2, 4]
+    del saved["source_rows"]                            # an older project
+    assert projects.entry_from_dict(saved).dataset.source_rows == []

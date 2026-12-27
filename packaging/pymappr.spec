@@ -21,8 +21,14 @@ _init = (REPO_ROOT / "pymappr" / "__init__.py").read_text(encoding="utf-8")
 VERSION = next(line.split('"')[1] for line in _init.splitlines()
                if line.startswith("__version__"))
 
+# Layers fetch_data.py downloads for whoever runs it, but whose terms do not
+# let a package carry them.
+NOT_REDISTRIBUTED = {"marine_ecoregions"}
+
 datas = [
-    (str(DATA_DIR / "shapes"), "data/shapes"),
+    *((str(folder), f"data/shapes/{folder.name}")
+      for folder in sorted((DATA_DIR / "shapes").iterdir())
+      if folder.is_dir() and folder.name not in NOT_REDISTRIBUTED),
     (str(DATA_DIR / "basemap"), "data/basemap"),
     (str(DATA_DIR / "icon"), "data/icon"),
     # The code export reads its script templates as text rather than

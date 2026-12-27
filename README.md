@@ -72,6 +72,8 @@ python -m pymappr
   column-mapping step, so the columns can be in any order.
 - Type points in by hand, in decimal degrees or DMS, or click to place them
   on the map.
+- Click a point on a flat map to see the record it came from: its row in the
+  file, its names and its coordinates.
 
 ![Column mapping dialog shown on import](docs/images/column_mapper.png)
 
@@ -345,9 +347,11 @@ Citing PyMappr is not necessary, but it is welcome:
 
 Map data from [Natural Earth](https://www.naturalearthdata.com/) (public
 domain). The optional Biodiversity & ecoregions overlays (Terrestrial
-ecoregions from [RESOLVE Ecoregions 2017](https://ecoregions.appspot.com/),
+ecoregions from [RESOLVE Ecoregions 2017](https://ecoregions.appspot.com/) and
 Biodiversity hotspots from [Conservation International, 2016.1](https://zenodo.org/records/3261807),
-and Marine ecoregions from [WWF/TNC MEOW](https://hub.arcgis.com/datasets/903c3ae05b264c00a3b5e58a4561b7e6))
-are CC-BY licensed and fetched by `scripts/fetch_data.py`. If a source is
-unavailable, that layer is skipped and the rest of PyMappr works as usual.
+both CC-BY, and Marine ecoregions from
+[WWF/TNC MEOW](https://www.worldwildlife.org/publications/marine-ecoregions-of-the-world-a-bioregionalization-of-coastal-and-shelf-areas),
+Spalding et al. 2007) are fetched by `scripts/fetch_data.py`. If a source is
+unavailable, that layer is skipped and the rest of PyMappr works as usual. The
+marine ecoregions may not be redistributed, so the installers come without them.
 

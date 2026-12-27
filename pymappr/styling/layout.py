@@ -71,9 +71,14 @@ class MapLayout:
     @property
     def groups(self) -> list:
         """Everything to draw, in draw order: open symbols last, on top."""
-        return ([group for dataset in self.datasets
+        return [group for _entry, group in self.owned_groups]
+
+    @property
+    def owned_groups(self) -> list:
+        """:attr:`groups`, each with the dataset it comes from."""
+        return ([(dataset.entry, group) for dataset in self.datasets
                  for group in dataset.groups]
-                + [group for dataset in self.datasets
+                + [(dataset.entry, group) for dataset in self.datasets
                    for group in dataset.open_groups])
 
 

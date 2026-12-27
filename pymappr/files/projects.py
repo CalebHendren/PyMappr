@@ -194,6 +194,7 @@ def entry_to_dict(entry: DatasetEntry) -> dict:
         "name_labels": entry.dataset.name_labels,
         "rows": [[value if isinstance(value, (int, float)) else str(value)
                   for value in row] for row in frame.itertuples(index=False)],
+        "source_rows": [int(row) for row in entry.dataset.source_rows],
         "group_by": entry.group_by,
         "color_by": entry.color_by,
         "symbol_by": entry.symbol_by,
@@ -220,7 +221,9 @@ def entry_from_dict(data: dict) -> DatasetEntry:
     labels = [str(v) for v in data.get("name_labels", [])]
     frame.attrs["name_labels"] = labels
     dataset = PointDataset(frame=frame,
-                           source_path=str(data.get("source_path", "")))
+                           source_path=str(data.get("source_path", "")),
+                           source_rows=[int(row) for row
+                                        in data.get("source_rows") or []])
     manual = data.get("manual")
     return DatasetEntry(
         dataset=dataset,

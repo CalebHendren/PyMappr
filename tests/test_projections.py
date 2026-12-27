@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
-from pymappr.geo.projections import (GLOBE, LAMBERT_PROJECTIONS, PROJECTIONS,
+from pymappr.geo.projections import (CAP_CLIP_RADIUS, GLOBE, LAMBERT_PROJECTIONS, PROJECTIONS,
                                      default_origin, get_projection,
                                      has_custom_origin, is_globe, is_lambert)
 
@@ -256,3 +257,27 @@ def test_longitudes_past_the_edge_land_on_the_next_copy_of_the_world():
     lons, lats = proj.inverse_repeated(xs, ys)
     np.testing.assert_allclose(lons, [179.0, 181.0], atol=1e-6)
     np.testing.assert_allclose(lats, [0.0, 0.0], atol=1e-6)
+
+
+def test_winkel_tripel_has_winkels_standard_parallel():
+    x, _y = get_projection("Winkel Tripel").forward([90.0], [45.0])
+    assert abs(x[0] / 1000 - 7045.3) < 1.0
+
+
+@pytest.mark.parametrize("lat_0", [0.0, 2.0, 2.5, 5.0, 45.0, 90.0,
+                                   -2.0, -2.5, -45.0, -90.0])
+def test_the_globe_keeps_all_of_its_near_side(lat_0):
+    """What the clip keeps is what lies within its radius, also when the
+    edge touches or passes a pole: a wedge there used to go missing."""
+    import shapely
+
+    lons, lats = np.meshgrid(np.arange(-179.5, 180, 1.0),
+                             np.arange(-89.5, 90, 1.0))
+    phi, phi0 = np.radians(lats), np.radians(lat_0)
+    away = np.degrees(np.arccos(np.clip(
+        np.sin(phi0) * np.sin(phi) + np.cos(phi0) * np.cos(phi)
+        * np.cos(np.radians(lons - 20.0)), -1, 1)))
+    kept = shapely.contains_xy(get_projection(GLOBE, 20.0, lat_0)
+                               .clip_shape(), lons, lats)
+    clear = np.abs(away - CAP_CLIP_RADIUS) > 0.1
+    assert (kept == (away < CAP_CLIP_RADIUS))[clear].all()

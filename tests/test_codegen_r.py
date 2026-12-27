@@ -44,8 +44,8 @@ def test_generated_r_functions_actually_run(tmp_path):
 spec <- DATASETS[[1]]
 df <- load_points(spec)
 stopifnot(nrow(df) == 2)
-stopifnot(identical(df$`_lon`, c(-100, 140)))
-stopifnot(identical(df$`_lat`, c(38, -25)))
+stopifnot(identical(df$`_map_lon`, c(-100, 140)))
+stopifnot(identical(df$`_map_lat`, c(38, -25)))
 labels <- point_labels(df, spec)
 stopifnot(identical(labels, c("spiders", "spiders")))
 stopifnot(STYLE_FILLS[["spiders"]] == "#123456")
@@ -80,6 +80,8 @@ cat("R functions OK\\n")
     ("Lambert: Europe", "", ""),
     ("Globe (Orthographic)", "0", "0"),
     ("Globe (Orthographic)", "-100", "40"),
+    ("Globe (Orthographic)", "0", "2"),
+    ("Winkel Tripel", "", ""),
 ])
 def test_exported_r_script_draws_the_map(tmp_path, projection, lon0, lat0):
     state = r_run_state(projection, lon0, lat0)

@@ -34,6 +34,8 @@ class PointsMixin:
         self._point_groups: list[tuple[str, PointStyle, np.ndarray,
                                        np.ndarray]] = []
         self._point_artists: list = []
+        # Called with the group and the row in it of a point clicked on.
+        self._on_point_click = None
         # Every legend setting lives in one options object; see
         # pymappr.styling.legend.LegendOptions. Weight/style are derived from
         # its bold/italic flags at draw time, and underline is stroked on each
@@ -91,6 +93,38 @@ class PointsMixin:
             self._update_legend()
         else:
             self._rebuild_points()
+
+    def set_point_click_callback(self, callback) -> None:
+        """Register *callback(group, row)*, called when a point is clicked:
+        which of the groups given to :meth:`set_points`, and which point in
+        it."""
+        self._on_point_click = callback
+
+    # Time and space O(n): n points drawn, looked through only on a click.
+    def _point_under(self, event) -> tuple[int, int] | None:
+        """(group, row) of the point at the cursor: the one on top of those
+        it is inside, else the nearest within a few pixels."""
+        near = []
+        for group, artist in enumerate(self._point_artists):
+            reach = artist.get_pickradius()
+            artist.set_pickradius(0)
+            inside = artist.contains(event)[1].get("ind", ())
+            artist.set_pickradius(reach)
+            around = artist.contains(event)[1].get("ind", ())
+            if not len(around):
+                continue
+            centres = artist.get_offset_transform().transform(
+                artist.get_offsets()[around])
+            away = np.hypot(centres[:, 0] - event.x, centres[:, 1] - event.y)
+            # Each copy of the world repeats the group's points.
+            count = len(self._point_groups[group][2])
+            near += [(index in inside, 0.0 if index in inside else -distance,
+                      group, int(index), int(index) % count)
+                     for index, distance in zip(around, away)]
+        if not near:
+            return None
+        _inside, _nearness, group, _index, row = max(near)
+        return group, row
 
     @staticmethod
     def _as_groups(groups) -> list:

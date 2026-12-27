@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import codecs
 import csv
+import io
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -103,17 +104,11 @@ def read_table(path: str, headers: bool = True,
     else:
         encoding = _text_encoding(path)
         # .tsv is tab separated and .csv comma or semicolon separated; for
-        # anything else (e.g. .txt) sniff the delimiter from the file.
+        # anything else (e.g. .txt) the first row says.
         sep = "\t" if ext == ".tsv" else (
-            _csv_delimiter(path, encoding) if ext == ".csv" else None)
-        # index_col=False: a delimiter at the end of every data row must not
-        # make pandas take the first column for row names, which would move
-        # every value one column to the left.
-        frame = pd.read_csv(path, sep=sep, header=header, index_col=False,
-                            engine=None if sep else "python",
-                            dtype=str, keep_default_na=False,
-                            skipinitialspace=True, encoding=encoding,
-                            encoding_errors="replace")
+            _csv_delimiter(path, encoding) if ext == ".csv"
+            else _text_delimiter(path, encoding))
+        frame = _read_delimited(path, sep, header, encoding)
     if not headers:
         frame.columns = [f"Column {i + 1}" for i in range(len(frame.columns))]
     else:
@@ -168,21 +163,130 @@ def _text_encoding(path: str) -> str:
     return "utf-8" if good > bad else "cp1252"
 
 
+# Time O(c), space O(c): c characters up to the last of the lines wanted.
+def _first_rows(path: str, encoding: str, count: int) -> list[str]:
+    """The first *count* lines with anything on them, quoted text left out."""
+    rows: list[str] = []
+    with open(path, encoding=encoding, errors="replace") as handle:
+        for line in handle:
+            if line.strip():
+                rows.append(re.sub(r'"[^"]*"', "", line).strip("\r\n"))
+                if len(rows) == count:
+                    break
+    return rows
+
+
 # Time O(c), space O(l): c characters up to the end of the first line that is
 # not blank, l in the longest.
 def _csv_delimiter(path: str, encoding: str) -> str:
     """Comma or semicolon. Excel writes "CSV" with semicolons where the
     comma is the decimal mark, so a first row of ``A;12,5;45,2`` has as
     many commas as semicolons."""
-    with open(path, encoding=encoding, errors="replace") as handle:
-        first = next((line for line in handle if line.strip()), "")
-    bare = re.sub(r'"[^"]*"', "", first)
+    bare = "".join(_first_rows(path, encoding, 1))
     semicolons = bare.count(";")
     return ";" if semicolons and semicolons >= bare.count(",") else ","
 
 
+# Time and space O(c): c characters in the first two rows.
+def _text_delimiter(path: str, encoding: str) -> str:
+    """What separates the columns of a text file of no particular format:
+    the tab, bar, semicolon or comma its first row has the most of, else
+    spaces, else a comma for a file of one column.
+
+    Spaces separate columns only when the first row names both coordinates,
+    over as many values, or one of the first two holds a pair of them: a list of names ("Homo
+    sapiens") has spaces too.
+    """
+    rows = _first_rows(path, encoding, 2)
+    if not rows:
+        return ","
+    # On a tie the earlier one wins: "A;12,5;45,2" has decimal commas.
+    best = max("\t|;,", key=rows[0].count)
+    if best in rows[0]:
+        return best
+    names = rows[0].split()
+    if (_match(names, _LON_HINTS) and _match(names, _LAT_HINTS)
+            and len(rows[-1].split()) == len(names)):
+        return " "
+    if any(sum(map(_is_coordinate, row.split())) >= 2 for row in rows):
+        return " "
+    return ","
+
+
+# Time and space O(c): c characters.
+def _is_coordinate(text: str) -> bool:
+    for parse in (parse_longitude, parse_latitude):
+        try:
+            parse(text)
+            return True
+        except ValueError:
+            pass
+    return False
+
+
+# Time and space O(s): s characters, read twice when a row is too long.
+def _read_delimited(path: str, sep: str, header: int | None,
+                    encoding: str) -> pd.DataFrame:
+    # index_col=False: a delimiter at the end of every data row must not
+    # make pandas take the first column for row names, which would move
+    # every value one column to the left.
+    # Any run of spaces is one separator, and a line of them is a blank one.
+    options = dict(sep=r"\s+" if sep == " " else sep, header=header,
+                   index_col=False, dtype=str, keep_default_na=False,
+                   skipinitialspace=True)
+    try:
+        return pd.read_csv(path, encoding=encoding, encoding_errors="replace",
+                           **options)
+    except pd.errors.ParserError:
+        text = _without_extra_separators(path, sep, encoding)
+        if text is None:
+            raise
+        return pd.read_csv(io.StringIO(text), **options)
+
+
+# Time and space O(s): s characters.
+def _without_extra_separators(path: str, sep: str,
+                              encoding: str) -> str | None:
+    """The file with the empty fields past its first row's width taken off,
+    for one that pandas refuses over a separator too many at the end of
+    some row. None when a row has real values out there, or the file
+    cannot be split at all: then pandas' own message is the one to show.
+
+    strict: a quote that is never closed is such a file. Without it the
+    reader takes all the rest of the file for one value."""
+    try:
+        with open(path, encoding=encoding, errors="replace",
+                  newline="") as handle:
+            rows = [row for row in csv.reader(handle, delimiter=sep,
+                                              skipinitialspace=True,
+                                              strict=True)
+                    if not _is_blank_line(row, sep)]
+    except csv.Error:
+        return None
+    if not rows:
+        return None
+    width = len(rows[0])
+    if any(value.strip() for row in rows for value in row[width:]):
+        return None
+    buffer = io.StringIO()
+    csv.writer(buffer, delimiter=sep, quoting=csv.QUOTE_ALL,
+               lineterminator="\n").writerows(row[:width] for row in rows)
+    return buffer.getvalue()
+
+
+def _is_blank(row: list[str]) -> bool:
+    """Whether read_csv skips this row: an empty or whitespace-only line,
+    but not one of bare delimiters (",,")."""
+    return len(row) < 2 and not (row and row[0].strip())
+
+
+def _is_blank_line(row: list[str], sep: str) -> bool:
+    """:func:`_is_blank`, where spaces may be the delimiters."""
+    return not any(row) if sep == " " else _is_blank(row)
+
+
 # Time O(s), space O(n): s characters, n rows.
-def _text_row_lines(path: str, sep: str | None, headers: bool,
+def _text_row_lines(path: str, sep: str, headers: bool,
                     rows: int, encoding: str) -> list[int] | None:
     """The 1-based file line each data row of a delimited file starts on.
 
@@ -194,15 +298,11 @@ def _text_row_lines(path: str, sep: str | None, headers: bool,
     try:
         with open(path, encoding=encoding, errors="replace",
                   newline="") as handle:
-            if sep is None:
-                sep = csv.Sniffer().sniff(handle.read(65536)).delimiter
-                handle.seek(0)
-            reader = csv.reader(handle, delimiter=sep)
+            reader = csv.reader(handle, delimiter=sep,
+                                skipinitialspace=True)
             starts, line = [], 0
             for record in reader:
-                # Like read_csv, skip empty and whitespace-only lines but
-                # keep lines of bare delimiters (",,").
-                if len(record) > 1 or (record and record[0].strip()):
+                if not _is_blank_line(record, sep):
                     starts.append(line + 1)
                 line = reader.line_num
     except (OSError, csv.Error):
@@ -485,7 +585,8 @@ def combine_name_columns(dataset: PointDataset, labels: list[str],
     frame.insert(len(existing), f"name{len(existing) + 1}", values)
     frame.attrs["name_labels"] = [*existing, label]
     return (PointDataset(frame=frame, source_path=dataset.source_path,
-                         skipped=list(dataset.skipped)), label)
+                         skipped=list(dataset.skipped),
+                         source_rows=list(dataset.source_rows)), label)
 
 
 def load_csv(path: str, mapping: ColumnMapping | None = None) -> PointDataset:

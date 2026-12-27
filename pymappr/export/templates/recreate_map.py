@@ -228,7 +228,37 @@ def proj_forward(lons, lats, clamp=True):
     return forward_into(MAP_CRS, PROJ, lons, lats, clamp)
 
 
-# Time O(n log n), space O(n): n points on the ring, fixed at 181.
+# Time and space O(n): n longitudes on the ring, fixed at 361.
+def pole_cap_shell(lon0, lat0, radius, north):
+    """The boundary of a cap enclosing a pole: a dome traced by longitude,
+    closed along the pole. Sorting the traced ring by longitude instead
+    leaves a wedge over the pole's meridian that clips borders away."""
+    lons = lon0 + np.linspace(-180.0, 180.0, 361)
+    phi0, r = np.radians(lat0), np.radians(radius)
+    dlon = np.radians(lons - lon0)
+    a = np.sin(phi0)
+    b = np.cos(phi0) * np.cos(dlon)
+    c = np.cos(r)
+    magnitude = np.hypot(a, b)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        beta = np.arccos(np.clip(c / magnitude, -1.0, 1.0))
+    alpha = np.arctan2(a, b)
+    half = np.pi / 2.0
+    pole = half if north else -half
+    boundary = []
+    for plus, minus in zip(alpha + beta, alpha - beta):
+        valid = [p for p in (plus, minus)
+                 if -half - 1e-9 <= p <= half + 1e-9]
+        boundary.append(pole if not valid else np.clip(
+            (min if north else max)(valid), -half, half))
+    shell = list(zip(lons, np.degrees(boundary)))
+    top = 90.0 if north else -90.0
+    shell += [(lon0 + 180.0, top), (lon0 - 180.0, top)]
+    return shell
+
+
+# Time O(n log n), space O(n): n points on the ring, fixed at 181, or at 361
+# over a pole.
 def cap_polygon(lon0, lat0, radius):
     """A spherical cap (a lon/lat polygon), such as an orthographic globe's
     near hemisphere, with +/-360 copies so a cap crossing the antimeridian
@@ -237,23 +267,18 @@ def cap_polygon(lon0, lat0, radius):
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
 
-    az = np.linspace(0.0, 2.0 * np.pi, 181)
-    phi0, r = np.radians(lat0), np.radians(radius)
-    lat = np.arcsin(np.sin(phi0) * np.cos(r)
-                    + np.cos(phi0) * np.sin(r) * np.cos(az))
-    dlon = np.arctan2(np.sin(az) * np.sin(r) * np.cos(phi0),
-                      np.cos(r) - np.sin(phi0) * np.sin(lat))
-    lon, lat = lon0 + np.degrees(dlon), np.degrees(lat)
     if lat0 + radius >= 90.0:      # cap encloses the north pole
-        order = np.argsort(lon)
-        shell = list(zip(lon[order], lat[order]))
-        shell += [(lon0 + 180.0, 90.0), (lon0 - 180.0, 90.0)]
+        shell = pole_cap_shell(lon0, lat0, radius, north=True)
     elif lat0 - radius <= -90.0:   # ... or the south pole
-        order = np.argsort(lon)
-        shell = list(zip(lon[order], lat[order]))
-        shell += [(lon0 + 180.0, -90.0), (lon0 - 180.0, -90.0)]
+        shell = pole_cap_shell(lon0, lat0, radius, north=False)
     else:
-        shell = list(zip(lon, lat))
+        az = np.linspace(0.0, 2.0 * np.pi, 181)
+        phi0, r = np.radians(lat0), np.radians(radius)
+        lat = np.arcsin(np.sin(phi0) * np.cos(r)
+                        + np.cos(phi0) * np.sin(r) * np.cos(az))
+        dlon = np.arctan2(np.sin(az) * np.sin(r) * np.cos(phi0),
+                          np.cos(r) - np.sin(phi0) * np.sin(lat))
+        shell = list(zip(lon0 + np.degrees(dlon), np.degrees(lat)))
     cap = Polygon(shell).buffer(0)
     return unary_union([affinity.translate(cap, xoff=off)
                         for off in (-360.0, 0.0, 360.0)])
@@ -886,11 +911,24 @@ def ground_distance(x0, y0, x1, y1):
     projected CRS, and a projected metre is not a ground metre anyway - so
     this measures from lon/lat, which is right for every projection.
     """
-    lons, lats = proj_inverse(np.array([x0, x1]), np.array([y0, y1]))
-    lons = np.asarray(lons, dtype=float)
-    lats = np.asarray(lats, dtype=float)
+    xs, ys = np.array([x0, x1], float), np.array([y0, y1], float)
+    left, right = PROJ["bounds"][:2]
+    world_w = right - left
+    if not PROJ["hemisphere"] and PROJ["lon_halfspan"] >= 180.0:
+        # The same place on the first copy of the world.
+        xs = left + (xs - left) % world_w
+    lons, lats = (np.asarray(v, dtype=float) for v in proj_inverse(xs, ys))
     if not np.isfinite(lons).all() or not np.isfinite(lats).all():
         return float("nan")
+    # Outside the outline of Winkel Tripel or Natural Earth, PROJ answers with
+    # some other place, which does not project back to the point (nor to its
+    # twin on the opposite edge, the same meridian).
+    if MAP_CRS is not None:
+        back_x, back_y = _transformer().transform(lons, lats)
+        turns = np.round((back_x - xs) / world_w)
+        off = np.hypot(back_x - xs - turns * world_w, back_y - ys)
+        if not (off < world_w * 1e-4).all():
+            return float("nan")
     _, _, metres = _geod().inv(lons[0], lats[0], lons[1], lats[1])
     return abs(float(metres))
 
@@ -1298,9 +1336,9 @@ def load_points(spec):
             df = pd.read_csv(path, **as_text)
     lon = find_column(df, spec["lon_col"], LON_HINTS, "longitude")
     lat = find_column(df, spec["lat_col"], LAT_HINTS, "latitude")
-    df["_lon"] = pd.to_numeric(df[lon], errors="coerce")
-    df["_lat"] = pd.to_numeric(df[lat], errors="coerce")
-    bad = df["_lon"].isna() | df["_lat"].isna()
+    df["_map_lon"] = pd.to_numeric(df[lon], errors="coerce")
+    df["_map_lat"] = pd.to_numeric(df[lat], errors="coerce")
+    bad = df["_map_lon"].isna() | df["_map_lat"].isna()
     if bad.any():
         print(f"  {spec['name']}: skipped {int(bad.sum())} row(s) without "
               "numeric coordinates")
@@ -1374,7 +1412,7 @@ def dataset_groups(spec, opened=False):
     df = load_points(spec)
     groups = point_groups(df, spec)
     marked = open_rows(df, spec)
-    lons, lats = df["_lon"].to_numpy(), df["_lat"].to_numpy()
+    lons, lats = df["_map_lon"].to_numpy(), df["_map_lat"].to_numpy()
     styles = spec["styles"]
     order = list(dict.fromkeys(list(styles) + sorted(set(groups))))
     # Sorted by group once, rather than searched through for each group.
