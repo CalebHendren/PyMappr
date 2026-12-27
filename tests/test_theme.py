@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import ttk
 
 import pytest
+from matplotlib.backend_bases import MouseEvent
 
 from pymappr import app as app_module
 from pymappr.app import PyMapprApp, saved_appearance
@@ -543,6 +544,35 @@ def test_dragging_off_a_color_well_cancels(window):
         assert opened == [1]
     finally:
         top.destroy()
+
+
+def test_the_map_holds_still_as_the_pointer_comes_and_goes(window):
+    if not window.store.has_basemap("relief"):
+        pytest.skip("raster basemap not downloaded")
+    window.renderer.set_basemap("relief")
+    try:
+        window.canvas.draw()
+        bar = window.status.master
+        heights = set()
+        x, y = window.renderer.ax.bbox.get_points().mean(axis=0)
+        for at in ((0, 0), (x, y), (0, 0)):
+            MouseEvent("motion_notify_event", window.canvas, *at)._process()
+            window.root.update_idletasks()
+            heights.add(bar.winfo_reqheight())
+            text = window.toolbar.message.get()
+            assert bool(text) == (at != (0, 0)) and "\n" not in text
+        assert len(heights) == 1
+    finally:
+        window.renderer.set_basemap("simple")
+        window.canvas.draw()
+
+
+def test_whats_new_opens_one_window(window):
+    window.on_whats_new()
+    first = window._whats_new
+    window.on_whats_new()
+    assert not first.winfo_exists() and window._whats_new.winfo_exists()
+    window._whats_new.destroy()
 
 
 def test_the_edit_menu_acts_on_the_focused_box(window):

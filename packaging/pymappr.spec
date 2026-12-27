@@ -25,6 +25,18 @@ VERSION = next(line.split('"')[1] for line in _init.splitlines()
 # downloading this one after 1.36.0, but a data folder may still have it.
 NOT_REDISTRIBUTED = {"marine_ecoregions"}
 
+# The layers fetch_data.py may skip when a source is down. People who install
+# PyMappr should not have to fetch them, so no package is built without them.
+sys.path.insert(0, str(REPO_ROOT))
+from pymappr.geo.downloads import EXTRA_LAYERS
+
+_missing = [layer.directory for layer in EXTRA_LAYERS
+            if not (DATA_DIR / "shapes" / layer.directory
+                    / f"{layer.directory}.shp").exists()]
+if _missing:
+    raise SystemExit(f"map data missing: {', '.join(_missing)}; "
+                     "run scripts/fetch_data.py again")
+
 datas = [
     *((str(folder), f"data/shapes/{folder.name}")
       for folder in sorted((DATA_DIR / "shapes").iterdir())

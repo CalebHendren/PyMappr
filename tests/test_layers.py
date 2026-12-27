@@ -115,8 +115,7 @@ def test_an_open_ring_in_a_shapefile_is_closed(tmp_path):
 
 def test_the_marine_layer_is_one_that_may_be_passed_on():
     fetch = _fetch_data_module()
-    credits = {target: credit for target, _src, _member, credit
-               in fetch.EXTRA_LAYERS}
+    credits = {layer.directory: layer.credit for layer in fetch.EXTRA_LAYERS}
     assert "marine_ecoregions" not in credits
     assert "marine_ecoregions" not in LAYER_SPECS
     assert all("CC-BY" in credit for credit in credits.values())

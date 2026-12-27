@@ -6,7 +6,10 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import messagebox
 
+from pymappr.geo.downloads import extra_layer
+from pymappr.geo.layers import LAYER_SPECS
 from pymappr.styling.choices import INSET_REGION_LABELS, name_for
+from pymappr.ui.layer_download import download_with_progress
 
 
 class MapSettingsMixin:
@@ -17,10 +20,9 @@ class MapSettingsMixin:
         if mode != "simple" and not self.store.has_basemap(mode):
             self.panel.basemap_var.set("simple")
             messagebox.showinfo(
-                "Basemap not downloaded",
-                f"The {mode.replace('_', ' ')} raster is not available.\n\n"
-                "Run 'python scripts/fetch_data.py' to download additional "
-                "basemap rasters, then select it again.",
+                "Basemap missing",
+                f"The {mode.replace('_', ' ')} basemap is missing from this "
+                "copy of PyMappr. Installing PyMappr again brings it back.",
                 parent=self.root)
             return
         self._busy(True)
@@ -89,21 +91,34 @@ class MapSettingsMixin:
                 self._busy(False)
                 self.set_status("Ready.")
         if problem == "missing":
-            self._optional_layer_missing(key)
+            self._optional_layer_missing(key, setter, var)
         elif problem is not None:
             self._layer_load_error(key, problem)
         else:
             self.renderer.redraw()
 
-    def _optional_layer_missing(self, key: str) -> None:
+    def _optional_layer_missing(self, key: str, setter,
+                                var: tk.BooleanVar) -> None:
+        """Offer to download a layer this copy of the map data lacks, and
+        draw it once it is here."""
         label = key.replace("_", " ")
-        messagebox.showinfo(
-            "Layer not downloaded",
-            f"The {label} layer is an optional dataset that has not been "
-            "downloaded yet.\n\nRun 'python scripts/fetch_data.py' to fetch "
-            "the biodiversity and ecoregion layers, then tick the box again.",
-            parent=self.root)
+        layer = extra_layer(LAYER_SPECS[key].directory)
         self.set_status(f"{label.capitalize()} layer not available.")
+        if layer is None:
+            messagebox.showwarning(
+                "Layer missing",
+                f"The {label} layer is missing from this copy of PyMappr. "
+                "Installing PyMappr again brings it back.", parent=self.root)
+            return
+        if not messagebox.askyesno(
+                "Download this layer?",
+                f"The {label} layer is not on this computer yet.\n\n"
+                f"Download it now? It is about {layer.megabytes} MB and needs "
+                "an internet connection.", parent=self.root):
+            return
+        if download_with_progress(self.root, self.store, layer, label):
+            var.set(True)
+            self._toggle_layer(key, True, setter, var)
 
     def _layer_load_error(self, key: str, exc: Exception) -> None:
         messagebox.showwarning(
