@@ -7,10 +7,13 @@ import struct
 from pathlib import Path
 
 import geopandas
+import numpy
 import pytest
+import shapely
 
 from pymappr.geo.layers import (BATHYMETRY_STEPS, DERIVED, LAYER_SPECS,
                                 OPTIONAL_LAYERS, BoundedCache, LayerStore)
+from pymappr.geo.projections import get_projection
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -108,6 +111,33 @@ def test_an_open_ring_in_a_shapefile_is_closed(tmp_path):
         geopandas.read_file(folder / "open.shp")
     frame = LayerStore(tmp_path)._read_shapefile(folder / "open.shp")
     assert frame.geometry[0].area == 100
+
+
+def test_the_marine_layer_is_one_that_may_be_passed_on():
+    fetch = _fetch_data_module()
+    credits = {target: credit for target, _src, _member, credit
+               in fetch.EXTRA_LAYERS}
+    assert "marine_ecoregions" not in credits
+    assert "marine_ecoregions" not in LAYER_SPECS
+    assert all("CC-BY" in credit for credit in credits.values())
+
+
+@pytest.mark.parametrize("name", ["Robinson", "Mollweide", "Natural Earth",
+                                  "Winkel Tripel", "Mercator"])
+def test_the_marine_provinces_reach_the_edge_of_every_world_map(name):
+    """Two of their corners lie a hair north of the pole, where there is
+    nothing to project, and some of their edges run around the world."""
+    store = LayerStore()
+    if not store.has_layer_data("marine_provinces"):
+        pytest.skip("marine provinces not downloaded")
+    projection = get_projection(name)
+    frame = store.frame_projected("marine_provinces", projection.crs,
+                                  max_lat=projection.max_lat)
+    points = shapely.get_coordinates(frame.geometry.values)
+    assert numpy.isfinite(points).all()
+    if name != "Mercator":      # its edges are straight
+        assert len(points) > 1.01 * len(shapely.get_coordinates(
+            store.frame("marine_provinces").geometry.values))
 
 
 def test_packages_leave_out_the_layer_that_may_not_be_passed_on():

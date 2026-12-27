@@ -2,24 +2,21 @@
 
 ## Open
 
-- [ ] **Remove the marine ecoregions, or find another data source.** The terms
-      in the WWF/TNC archive forbid redistribution without the authors'
-      approval, so the installers leave the layer out and only
-      `scripts/fetch_data.py` fetches it. A new source must allow
-      redistribution. Either way, change `scripts/fetch_data.py`,
-      `NOT_REDISTRIBUTED` in `packaging/pymappr.spec` and its test in
-      `tests/test_layers.py`, and the data credits in `README.md`. To remove
-      the layer, also take `marine_ecoregions` out of `pymappr/geo/layers.py`,
-      `pymappr/renderer/tables.py`, `pymappr/ui/control_panel/tables.py` and
-      `pymappr/export/layers_config.py`; projects and presets saved with it
-      must still open.
-- [ ] **Let the options menu sit at the bottom, below the map**, as in the
-      classic SimpleMappr. View > Inspector Side has only Left and Right now:
-      `pymappr/ui/menus.py`, `_pack_inspector` in `pymappr/app.py`,
-      `set_inspector_side` in `pymappr/ui/toolbar.py`, and `inspector_side` in
-      `pymappr/files/projects.py`, which reads any value but "left" as "right".
+Nothing at the moment.
 
-## Done after 1.36.0
+## Done in 2.0.0
+
+- [x] **Remove the marine ecoregions, or find another data source.** Longhurst's
+      marine provinces took their place, under a key of their own
+      (`marine_provinces`), as they divide the sea differently. The EMODnet
+      Ingestion record they come from is CC-BY 4.0, so the installers carry
+      them. Projects and presets saved with `marine_ecoregions` open without
+      that layer.
+- [x] **Let the options menu sit at the bottom, below the map**, as in the
+      classic SimpleMappr: View > Inspector Side > Bottom. The settings are then
+      set out in as many columns as fit.
+
+The rest of this list was fixed after 1.36.0 and is first released in 2.0.0.
 
 Bugs found while porting PyMappr to FerroAtlas, checked on 2026-12-27 against
 version 1.36.0 (`1585a25`). All were reproduced except where it says otherwise.

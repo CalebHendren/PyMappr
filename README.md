@@ -182,7 +182,7 @@ light or dark instead. The map itself looks the same in both, and so does
 every file you save.
 
 The settings panel sits at the right of the map. **View > Inspector Side**
-moves it to the left.
+moves it to the left, or to the bottom, below the map, as in SimpleMappr.
 
 ![The main window in the dark appearance](docs/images/app_dark.png)
 
@@ -319,7 +319,7 @@ Project layout:
   line and `mcp_server.py` the MCP server
 - `pymappr/ui/` - the Tkinter interface: the toolbar, the menus, the dialogs
   (all built on `dialog.py`) and the shared controls (`controls.py`)
-- `pymappr/ui/control_panel/` - the inspector beside the map (one module per
+- `pymappr/ui/control_panel/` - the inspector beside or below the map (one module per
   tab, plus its tables and widget builders)
 - `pymappr/ui/theme/` - the light and dark appearances: macOS's own widgets
   on a Mac, and a ttk theme drawn to match them on Windows and Linux
@@ -349,9 +349,10 @@ Map data from [Natural Earth](https://www.naturalearthdata.com/) (public
 domain). The optional Biodiversity & ecoregions overlays (Terrestrial
 ecoregions from [RESOLVE Ecoregions 2017](https://ecoregions.appspot.com/) and
 Biodiversity hotspots from [Conservation International, 2016.1](https://zenodo.org/records/3261807),
-both CC-BY, and Marine ecoregions from
-[WWF/TNC MEOW](https://www.worldwildlife.org/publications/marine-ecoregions-of-the-world-a-bioregionalization-of-coastal-and-shelf-areas),
-Spalding et al. 2007) are fetched by `scripts/fetch_data.py`. If a source is
-unavailable, that layer is skipped and the rest of PyMappr works as usual. The
-marine ecoregions may not be redistributed, so the installers come without them.
+and Marine provinces from
+[Duke University, EMODnet Ingestion](https://zenodo.org/records/24752821),
+after Longhurst 2006, *Ecological Geography of the Sea*, and Flanders Marine
+Institute 2009, *Longhurst Provinces*, all three CC-BY) are fetched by
+`scripts/fetch_data.py`. If a source is unavailable, that layer is skipped and
+the rest of PyMappr works as usual.
 

@@ -52,8 +52,8 @@ _EXTERNAL_FILLS = {
                     "International data, not Natural Earth)",
     "ecoregions": "Terrestrial ecoregions overlay (RESOLVE data, not "
                   "Natural Earth)",
-    "marine_ecoregions": "Marine ecoregions overlay (WWF/TNC data, not "
-                         "Natural Earth)",
+    "marine_provinces": "Marine provinces overlay (Longhurst's provinces, "
+                        "not Natural Earth)",
 }
 
 

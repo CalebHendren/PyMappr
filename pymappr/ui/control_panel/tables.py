@@ -4,6 +4,8 @@ and Labels tabs. What each setting can be is in styling/choices.py."""
 from __future__ import annotations
 
 PANEL_WIDTH = 320
+# Its pages' height when it is below the map; beside it, they fill the window.
+PANEL_HEIGHT = 230
 # How long typing has to pause before a text or number box redraws the map.
 TYPING_PAUSE_MS = 300
 
@@ -47,7 +49,7 @@ CULTURE_ROWS = [
 BIODIVERSITY_ROWS = [
     ("biodiversity", "Biodiversity hotspots", "fill"),
     ("ecoregions", "Terrestrial ecoregions", "fill"),
-    ("marine_ecoregions", "Marine ecoregions", "fill"),
+    ("marine_provinces", "Marine provinces", "fill"),
 ]
 LABEL_ROWS = [
     ("countries", "Countries"),

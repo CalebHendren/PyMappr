@@ -115,9 +115,10 @@ def set_kofi_dismissed(dismissed: bool = True) -> None:
 
 
 def inspector_side() -> str:
-    """The side of the map the inspector is on: right until left is picked."""
-    return "left" if load_settings().get("inspector_side") == "left" \
-        else "right"
+    """The side of the map the inspector is on: right until another is
+    picked."""
+    side = load_settings().get("inspector_side")
+    return side if side in ("left", "bottom") else "right"
 
 
 def set_inspector_side(side: str) -> None:

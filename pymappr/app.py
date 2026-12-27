@@ -180,8 +180,12 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
         before = ({"before": self._map_frame}
                   if hasattr(self, "_map_frame") else {})
         side = self._inspector_side.get()
-        self.panel.pack(side=side, fill="y", **before)
-        self._panel_edge.pack(side=side, fill="y", **before)
+        below = side == "bottom"
+        fill = "x" if below else "y"
+        self._panel_edge.configure(
+            orient="horizontal" if below else "vertical")
+        self.panel.pack(side=side, fill=fill, **before)
+        self._panel_edge.pack(side=side, fill=fill, **before)
         self.toolbar_row.set_inspector_side(side)
 
     def on_inspector_side(self) -> None:

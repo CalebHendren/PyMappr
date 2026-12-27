@@ -717,3 +717,26 @@ def test_a_project_keeps_the_rows_of_the_file(store, tmp_path):
     assert projects.entry_from_dict(saved).dataset.source_rows == [2, 4]
     del saved["source_rows"]                            # an older project
     assert projects.entry_from_dict(saved).dataset.source_rows == []
+
+
+def test_a_project_with_the_marine_ecoregions_opens_without_them(
+        app, store, tmp_path):
+    """The layer was taken out in 2.0.0."""
+    project = MapDocument(store).save(tmp_path / "old.pymappr")
+    saved = json.loads(Path(project).read_text("utf-8"))
+    fills = saved["state"]["map"]["fills"]
+    del fills["marine_provinces"]
+    fills.update(marine_ecoregions=True, land=True)
+    Path(project).write_text(json.dumps(saved), "utf-8")
+
+    document = MapDocument.open(project, store)
+    assert not document.notes()
+    assert "marine" not in document.code("Python")
+    app._apply_state(saved["state"])
+    try:
+        for state in (document.state(), app._collect_state()):
+            fills = state["map"]["fills"]
+            assert fills["land"] and not fills["marine_provinces"]
+            assert "marine_ecoregions" not in fills
+    finally:
+        app._apply_state(app._default_state)
