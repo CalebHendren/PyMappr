@@ -13,7 +13,7 @@ const size=request.size || [1000, 700];
 class El {
   constructor(tag){ Object.assign(this, {tagName:String(tag).toUpperCase(), children:[], attrs:{}, listeners:{},
     style:{}, dataset:{}, value:"", text:"", checked:false, hidden:false});
-    this.classList={add(){}, remove(){}, toggle(){}}; }
+    this.classList={add(){}, remove(){}, toggle(){}, contains:()=>false}; }
   get firstChild(){ return this.children[0]||null; }
   get lastChild(){ return this.children[this.children.length-1]||null; }
   get clientWidth(){ return size[0]; }
@@ -22,8 +22,12 @@ class El {
   set textContent(v){ this.children=[]; this.text=String(v); }
   set innerHTML(v){ this.children=[]; this.text=""; }
   appendChild(n){ this.children.push(n); return n; }
+  append(...nodes){ this.children.push(...nodes); }
+  replaceChildren(...nodes){ this.text=""; this.children=nodes; }
   removeChild(n){ this.children.splice(this.children.indexOf(n),1); return n; }
   setAttribute(k,v){ this.attrs[k]=String(v); }
+  getAttribute(k){ return k in this.attrs ? this.attrs[k] : null; }
+  hasAttribute(k){ return k in this.attrs; }
   removeAttribute(k){ delete this.attrs[k]; }
   cloneNode(){ const c=new El(this.tagName); Object.assign(c.attrs,this.attrs); c.text=this.text; return c; }
   addEventListener(type,f){ (this.listeners[type]=this.listeners[type]||[]).push(f); }
@@ -31,6 +35,9 @@ class El {
     f({target:this, currentTarget:this, preventDefault(){}, stopPropagation(){}, ...more}); }
   click(){ this.fire("click"); }
   focus(){}
+  blur(){}
+  closest(){ return null; }
+  contains(){ return false; }
   querySelector(){ return new El("x"); }
   querySelectorAll(){ return []; }
   getBBox(){ return {x:0, y:0, width:0, height:0}; }

@@ -32,6 +32,11 @@ function legend(){
   return layers.legend.children.flatMap(g=>g.children)
     .filter(n=>n.tagName==="TEXT").map(n=>n.textContent);
 }
+// One kind of control from every row of the style panel, however it is laid out.
+function rowInputs(type){
+  const all=n=>[n, ...n.children.flatMap(all)];
+  return all(element("groupList")).filter(n=>n.tagName==="INPUT" && n.type===type);
+}
 function centre(){
   const [[x0,y0],[x1,y1]]=frameRect;
   return currentProjection.invert([(x0+x1)/2, (y0+y1)/2]);
@@ -299,7 +304,7 @@ def test_style_rows_follow_a_change_of_columns(control, value):
       const ds=add("Genus,Species,Lat,Lon\\nA,a,1,2\\nB,b,3,4", ds=>{
         ds.symbolBy="Species"; if(args[0]!=="colorBy") ds.colorBy="Genus"; });
       const node=element(args[0]); node.value=args[1]; node.fire("change");
-      return [ds[args[0]] || opts[args[0]], element("groupList").children.map(r=>r.lastChild.placeholder),
+      return [ds[args[0]] || opts[args[0]], rowInputs("text").map(n=>n.placeholder),
               legendRowsFor(ds).map(r=>r.value)];""", [control, value])
     assert setting == value
     assert shown == expected and len(shown) == 4
@@ -310,7 +315,7 @@ def test_heading_colour_shows_in_its_rows_pickers():
       add("Genus,Species,Lat,Lon\\nA,a,1,2\\nA,b,3,4\\nB,c,5,6", ds=>{
         ds.colorBy="Genus"; ds.symbolBy="Species";
         setOverride(ds, rowKey("pair","A","b"), {color:"#654321"}); });
-      const pickers=element("groupList").children.map(r=>r.children[1]);
+      const pickers=rowInputs("color");
       pickers[0].value="#123456"; pickers[0].fire("input");
       return pickers.map(p=>p.value);
     """)[:3] == ["#123456", "#123456", "#654321"]
