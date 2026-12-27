@@ -6,21 +6,18 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from pymappr.export.image import AS_ON_SCREEN
 from pymappr.geo.layers import CONTINENT_EXTENTS
 from pymappr.geo.projections import PROJECTIONS, has_custom_origin
+from pymappr.styling.choices import (COMPASS_STYLE_LABELS, GRATICULE_CHOICES,
+                                     INSET_OCEAN_LABELS,
+                                     INSET_PROJECTION_LABELS,
+                                     INSET_REGION_LABELS, ORIENTATION_LABELS,
+                                     SCALE_LENGTH_LABELS, SCALE_STYLE_LABELS,
+                                     SCALE_UNIT_LABELS, name_for)
 from pymappr.styling.decorations import CORNERS, InsetOptions
 from pymappr.ui import theme
-from pymappr.ui.control_panel.tables import (COMPASS_STYLE_LABELS,
-                                             GRATICULE_CHOICES,
-                                             INSET_OCEAN_LABELS,
-                                             INSET_PROJECTION_LABELS,
-                                             INSET_REGION_LABELS,
-                                             ORIENTATION_LABELS,
-                                             SCALE_LENGTH_LABELS,
-                                             SCALE_STYLE_LABELS,
-                                             SCALE_UNIT_LABELS, name_for)
 from pymappr.ui.controls import form_row
-from pymappr.ui.save_image import AS_ON_SCREEN
 
 
 def _shows(region: str):

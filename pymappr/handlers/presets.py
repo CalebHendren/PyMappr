@@ -3,32 +3,19 @@ presets, the legend options and the legend editor."""
 
 from __future__ import annotations
 
-import dataclasses
 from tkinter import messagebox
 
+from pymappr.export.image import PUBLICATION_DPI, PUBLICATION_WIDTH
 from pymappr.files import presets
+from pymappr.files.presets import BUILT_IN_PRESET
+from pymappr.styling.choices import name_for
 from pymappr.styling.layout import (
-    column_values, editor_rows, holotype_marking,
-    organise_publication_legend, with_default_title)
-from pymappr.styling.legend import (
-    ENTRY_ORDERS, PUBLICATION_LEGEND, LegendOptions)
+    column_values, editor_rows, publication_style, with_default_title)
+from pymappr.styling.legend import ENTRY_ORDERS, LegendOptions
 from pymappr.styling.styles import (
     BLACK_AND_WHITE_NAME, PUBLICATION_POINT_EDGE)
 from pymappr.ui import simpledialog
-from pymappr.ui.control_panel import name_for
 from pymappr.ui.legend_editor import LegendEditorDialog
-from pymappr.ui.save_image import JOURNAL_PAGE_WIDTH
-
-# The export DPI and print width of the built-in "Standard" preset, a
-# Zootaxa / Phytotaxa figure: 600 dpi, 17 cm wide (the point and legend
-# halves are pymappr.styling.styles.PUBLICATION_POINT_EDGE and
-# pymappr.styling.legend.PUBLICATION_LEGEND).
-PUBLICATION_DPI = "600"
-PUBLICATION_WIDTH = JOURNAL_PAGE_WIDTH
-# The built-in preset, listed first; it runs on_publication_style rather
-# than restoring saved values, so it adapts to the data it is applied to.
-# The user may delete it, which hides it for good.
-BUILT_IN_PRESET = "Standard"
 
 
 class PresetsMixin:
@@ -44,25 +31,10 @@ class PresetsMixin:
         p.palette_var.set(BLACK_AND_WHITE_NAME)
         p.set_point_edge(*PUBLICATION_POINT_EDGE)
         p.set_point_alpha(1.0)
-        legend = dataclasses.replace(p.legend_options(), **PUBLICATION_LEGEND)
-        if not (legend.title or "").strip():
-            # No heading for a journal legend: the caption says what the
-            # symbols are, and a column name ("Genus Species") reads oddly.
-            # A title the user typed is kept.
-            legend = dataclasses.replace(legend, show_title=False)
-        p.set_legend_options(organise_publication_legend(self.entries,
-                                                         legend))
+        p.set_legend_options(publication_style(self.entries,
+                                               p.legend_options()))
         p.dpi_var.set(PUBLICATION_DPI)
         p.export_width_var.set(PUBLICATION_WIDTH)
-        # Three shades alone cannot tell more than three groups apart.
-        for entry in self.entries:
-            entry.vary_symbols = True
-            # Holotypes as open symbols, when a Type status column names
-            # them and the user has not chosen open symbols already.
-            marking = None if entry.open_by else holotype_marking(entry)
-            if marking:
-                entry.open_by, value = marking
-                entry.open_values = [value]
         p.vary_symbols_var.set(True)
         active = self._active_entry()
         if active is not None:

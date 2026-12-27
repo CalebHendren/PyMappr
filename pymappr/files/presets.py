@@ -8,12 +8,15 @@ from pymappr import __version__
 from pymappr.files.projects import (DatasetEntry, config_dir, safe_filename,
                                     write_whole)
 
-__all__ = ["PRESET_EXTENSION", "presets_dir", "preset_path", "list_presets",
+__all__ = ["PRESET_EXTENSION", "BUILT_IN_PRESET", "presets_dir", "preset_path", "list_presets",
            "save_preset", "load_preset", "delete_preset",
            "built_in_deleted", "delete_built_in",
            "settings_from_state", "apply_dataset_style"]
 
 PRESET_EXTENSION = ".pymappr-preset"
+# The built-in preset, listed first. It has no file: it adapts to the data it
+# is applied to. The user may delete it, which hides it for good.
+BUILT_IN_PRESET = "Standard"
 _FORMAT = "pymappr-preset"
 _FORMAT_VERSION = 1
 # Present in the presets folder once the user has deleted the built-in

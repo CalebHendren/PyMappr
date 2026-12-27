@@ -14,13 +14,13 @@ app's handler methods; the app owns the renderer and the data.
 - ``layers_tab``: the Layers and Labels tabs
 - ``values``: the getters and setters over the panel's Tk variables
 
-``tables`` holds the fixed tables: display names for each choice and the
-rows of the Layers, Labels and Legend tabs.
+``tables`` holds the rows of the Layers and Labels tabs. What each setting
+can be, and the rows of the Legend tab, are in ``pymappr.styling.choices``.
 """
 
+from pymappr.styling.choices import INSET_REGION_LABELS, name_for
 from pymappr.ui.control_panel.core import ControlPanel
-from pymappr.ui.control_panel.tables import (INSET_REGION_LABELS,
-                                             TYPING_PAUSE_MS, name_for)
+from pymappr.ui.control_panel.tables import TYPING_PAUSE_MS
 
 __all__ = ["ControlPanel", "INSET_REGION_LABELS", "TYPING_PAUSE_MS",
            "name_for"]

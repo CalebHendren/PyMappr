@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from pymappr.export.image import AS_ON_SCREEN
 from pymappr.files import projects
 from pymappr.styling.decorations import (
     CompassOptions, InsetOptions, ScaleBarOptions)
 from pymappr.styling.legend import LegendOptions
 from pymappr.styling.styles import (
     DEFAULT_PALETTE_NAME, POINT_EDGE_COLOR, POINT_EDGE_WIDTH)
-from pymappr.ui.save_image import AS_ON_SCREEN
 
 
 class StateMixin:
@@ -62,7 +62,10 @@ class StateMixin:
             },
             "point_alpha": p.point_alpha_var.get(),
             "point_edge": dict(zip(("color", "width"), p.point_edge())),
-            "view": {"xlim": list(xlim), "ylim": list(ylim)},
+            # The size is for drawing the same map without the window.
+            "view": {"xlim": list(xlim), "ylim": list(ylim),
+                     "size": [float(inches) for inches
+                              in self.renderer.fig.get_size_inches()]},
         }
 
     def _apply_state(self, state: dict) -> None:

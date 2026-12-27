@@ -65,6 +65,8 @@ a = Analysis(
     binaries=binaries,
     hiddenimports=[
         "pymappr.app",
+        "pymappr.headless.cli",
+        "pymappr.headless.mcp_server",
         "matplotlib.backends.backend_tkagg",
         # matplotlib loads these only when a PDF or SVG is saved; without
         # them the frozen app cannot save either.
@@ -103,8 +105,22 @@ exe = EXE(
     upx=False,
 )
 
+# A Windows program is either for a console or not. The app is not, so the
+# command line and the MCP server get a program of their own beside it.
+programs = [exe]
+if sys.platform == "win32":
+    programs.append(EXE(
+        pyz,
+        a.scripts,
+        exclude_binaries=True,
+        name="pymappr-cli",
+        icon=str(ICON),
+        console=True,
+        upx=False,
+    ))
+
 coll = COLLECT(
-    exe,
+    *programs,
     a.binaries,
     a.datas,
     name="PyMappr",

@@ -12,18 +12,22 @@ import dataclasses
 from dataclasses import dataclass, field
 
 from pymappr.files.projects import DatasetEntry
-from pymappr.styling.legend import (LegendOptions, format_count, is_hidden,
-                                    legend_counts, legend_sections,
-                                    manual_order, order_labels, override_label)
-from pymappr.styling.styles import (BLANK_GROUP, PointStyle, apply_override,
+from pymappr.styling.legend import (PUBLICATION_LEGEND, LegendOptions,
+                                    format_count, is_hidden, legend_counts,
+                                    legend_sections, manual_order,
+                                    order_labels, override_label)
+from pymappr.styling.styles import (BLANK_GROUP, LEGIBLE_MARKER_LIMIT,
+                                    PointStyle, apply_override,
                                     attribute_style_maps, default_styles,
-                                    group_points, open_form, owner_map,
+                                    group_points, marker_load, open_form,
+                                    owner_map,
                                     resolve_nesting, row_key,
                                     style_by_attributes)
 
 __all__ = ["DatasetLayout", "MapLayout", "column_key", "group_styles",
            "layout_points", "with_default_title", "editor_rows",
            "parent_name_column", "organise_publication_legend",
+           "publication_style", "legend_warning",
            "column_values", "holotype_marking", "open_mask",
            "OPEN_GROUP_PREFIX"]
 
@@ -206,6 +210,70 @@ def organise_publication_legend(entries,
     if options.order == "manual":
         return options
     return dataclasses.replace(options, order="az")
+
+
+def publication_style(entries, options: LegendOptions) -> LegendOptions:
+    """The points and legend of the Standard preset, for a journal figure:
+    varied shapes, holotypes as open symbols, and a plain boxed legend with
+    italic names sorted A-Z and shaded by genus. Changes the *entries* and
+    returns the adjusted legend *options*."""
+    options = dataclasses.replace(options, **PUBLICATION_LEGEND)
+    if not (options.title or "").strip():
+        # No heading for a journal legend: the caption says what the symbols
+        # are, and a column name ("Genus Species") reads oddly. A title the
+        # user typed is kept.
+        options = dataclasses.replace(options, show_title=False)
+    options = organise_publication_legend(entries, options)
+    for entry in entries:
+        # Three shades alone cannot tell more than three groups apart.
+        entry.vary_symbols = True
+        # When a Type status column names the holotypes and the user has not
+        # chosen open symbols already.
+        marking = None if entry.open_by else holotype_marking(entry)
+        if marking:
+            entry.open_by, value = marking
+            entry.open_values = [value]
+    return options
+
+
+def legend_warning(entries, options: LegendOptions,
+                   palette: list[str]) -> str:
+    """What the legend cannot make clear about these datasets, or "": columns
+    nested by force although they cross, which hides rows, or more shapes
+    than stay easy to tell apart."""
+    if options.hierarchy == "always":
+        for entry in entries:
+            color_key = column_key(entry, entry.color_by)
+            symbol_key = column_key(entry, entry.symbol_by)
+            if (color_key is None or symbol_key is None
+                    or resolve_nesting(entry.dataset.frame, color_key,
+                                       symbol_key, "auto")):
+                continue
+            # Each symbol value then appears under several colours on the map
+            # but only once in the legend.
+            return (f"{entry.name}: \N{LEFT DOUBLE QUOTATION MARK}"
+                    f"{entry.symbol_by}\N{RIGHT DOUBLE QUOTATION MARK} does "
+                    f"not nest inside \N{LEFT DOUBLE QUOTATION MARK}"
+                    f"{entry.color_by}\N{RIGHT DOUBLE QUOTATION MARK}, so "
+                    "each shape is listed under the first color it appears "
+                    "in. Set Hierarchy to Auto for two independent keys.")
+    worst, worst_entry = 0, None
+    for entry in entries:
+        symbol_key = column_key(entry, entry.symbol_by)
+        if symbol_key is None:
+            continue
+        load = marker_load(entry.dataset.frame,
+                           column_key(entry, entry.color_by), symbol_key,
+                           options.hierarchy, palette)
+        if load > worst:
+            worst, worst_entry = load, entry
+    if worst <= LEGIBLE_MARKER_LIMIT or worst_entry is None:
+        return ""
+    return (f"{worst_entry.name}: \N{LEFT DOUBLE QUOTATION MARK}"
+            f"{worst_entry.symbol_by}\N{RIGHT DOUBLE QUOTATION MARK} needs "
+            f"{worst} shapes, more than the {LEGIBLE_MARKER_LIMIT} that stay "
+            "easy to tell apart. Consider a Color by column that groups "
+            "them, or filtering to fewer values.")
 
 
 def _visible(entries) -> list[DatasetEntry]:

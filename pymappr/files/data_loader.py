@@ -14,6 +14,7 @@ from pymappr.files.coords import (CoordinateError, parse_latitude,
 
 __all__ = ["ColumnMapping", "PointDataset", "read_table", "far_points",
            "list_sheets", "headers_look_like_data", "guess_mapping",
+           "has_coordinate_names", "open_table",
            "build_dataset", "load_csv", "build_manual_dataset",
            "combine_name_columns", "SPREADSHEET_EXTENSIONS",
            "OPEN_FILETYPES"]
@@ -235,6 +236,16 @@ def headers_look_like_data(frame: pd.DataFrame) -> bool:
     return numeric >= 2
 
 
+def open_table(path: str, sheet: str | None = None
+               ) -> tuple[pd.DataFrame, bool]:
+    """Read a file whose first row may be headers or may be data already
+    (coordinates, say): the table, and whether it had headers."""
+    frame = read_table(path, headers=True, sheet=sheet)
+    if not headers_look_like_data(frame):
+        return frame, True
+    return read_table(path, headers=False, sheet=sheet), False
+
+
 def _match(columns: list[str], hints: tuple[str, ...]) -> str | None:
     """The column a coordinate header most likely names: an exact hint
     ("lng"), then one starting with a hint as a word of its own ("Lat_dd"),
@@ -280,6 +291,13 @@ def guess_mapping(frame: pd.DataFrame) -> ColumnMapping:
 
     names = [c for c in columns if c not in (lon, lat)]
     return ColumnMapping(longitude=lon, latitude=lat, names=names)
+
+
+def has_coordinate_names(frame: pd.DataFrame) -> bool:
+    """Whether guess_mapping went by the columns' names, not their order."""
+    columns = list(frame.columns)
+    lon, lat = _match(columns, _LON_HINTS), _match(columns, _LAT_HINTS)
+    return lon is not None and lat is not None and lon != lat
 
 
 def _beyond_latitude(values: pd.Series) -> bool:
