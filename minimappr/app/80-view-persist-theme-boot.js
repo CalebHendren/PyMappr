@@ -124,7 +124,7 @@ function storedDataset(ds){
 function saveState(){
   try{
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      theme:$("#themeSelect").value, sizes:"pt", datasets:datasets.map(storedDataset), selId, nextId, opts, view, viewFit, legendDrag
+      theme:$("#themeSelect").value, inspector:!$("#side").hidden, sizes:"pt", datasets:datasets.map(storedDataset), selId, nextId, opts, view, viewFit, legendDrag
     }));
   }catch(e){
     // Private mode or over quota: keep working, but say once that a reload
@@ -136,11 +136,12 @@ function saveState(){
 // Keep only the theme, then reload: every default lives in code, so a reload
 // is a true first visit with no list of settings to keep in sync here.
 $("#resetAll").addEventListener("click",()=>{
-  if(!confirm("Reset MiniMappr? This removes every dataset and puts all settings back to their defaults.")) return;
-  clearTimeout(saveTimer);
-  try{ localStorage.setItem(STORE_KEY, JSON.stringify({theme:$("#themeSelect").value})); }
-  catch(e){ try{ localStorage.removeItem(STORE_KEY); }catch(e2){} }
-  location.reload();
+  showAlert("Reset MiniMappr?", "This removes every dataset and puts all settings back to their defaults.", "Reset", ()=>{
+    clearTimeout(saveTimer);
+    try{ localStorage.setItem(STORE_KEY, JSON.stringify({theme:$("#themeSelect").value})); }
+    catch(e){ try{ localStorage.removeItem(STORE_KEY); }catch(e2){} }
+    location.reload();
+  });
 });
 // Fill in whatever an older or partial save lacks, so restoring never hands
 // the renderer a dataset it cannot draw. Returns null for one past saving.
@@ -176,6 +177,7 @@ function loadState(){
   let d; try{ d=JSON.parse(localStorage.getItem(STORE_KEY)); }catch(e){ return false; }
   if(!d || typeof d!=="object") return false;
   if(d.theme) $("#themeSelect").value=d.theme;
+  showInspector(d.inspector!==false);
   if(Array.isArray(d.datasets)) datasets=d.datasets.map(normalizeDataset).filter(Boolean);
   if(typeof d.nextId==="number") nextId=d.nextId;
   for(const ds of datasets){ if(ds.id==null) ds.id=nextId++; nextId=Math.max(nextId, ds.id+1); }

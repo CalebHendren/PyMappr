@@ -13,7 +13,7 @@ This is the `minimappr` branch of the PyMappr repository. GitHub Pages serves it
 
 - **Points:** from a CSV/TSV (with a column-mapping step), a pasted table, manual entry, or
   click-to-place, in decimal degrees or DMS.
-- **Styling:** group, colour and symbol, with Combine columns and the filter bar.
+- **Styling:** group, color and symbol, with Combine columns and the filter bar.
 - **Projections:** the same as PyMappr's, which are Equirectangular, Mercator, Robinson,
   Mollweide, Natural Earth, Winkel Tripel, the orthographic Globe, and regional and custom
   Lambert.
@@ -29,8 +29,10 @@ This is the `minimappr` branch of the PyMappr repository. GitHub Pages serves it
   map on screen is the printed figure scaled down, and the export comes out at that size whatever
   the window.
 - **Export:** PNG, JPEG, WebP, TIFF, PDF or SVG, at the DPI you choose.
-- **Reset:** the button in the header removes every dataset and puts all settings back to their
-  defaults, after asking first.
+- **macOS look:** PyMappr's design in the browser: a toolbar, an inspector beside the map that can
+  be hidden, and light and dark appearance.
+- **Reset:** in the toolbar's More menu. It removes every dataset and puts all settings back to
+  their defaults, after asking first.
 
 ## What it leaves out
 

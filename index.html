@@ -6,213 +6,365 @@
 <title>MiniMappr: simple point maps in your browser</title>
 <meta name="description" content="MiniMappr plots points from a CSV or manual entry onto a projected world map, in the browser. A lite edition of PyMappr.">
 <style>
+  /* A macOS look, with the colours of PyMappr's own theme
+     (pymappr/ui/theme/palette.py on main). Blue behind white text is a shade
+     darker than there, for contrast. */
   :root{
     color-scheme:light;
-    --bg:#eceef1; --panel:#ffffff; --panel2:#fcfdfe; --ink:#1d2127; --muted:#6a7178;
-    --line:#d9dde2; --line2:#e8ebef; --accent:#2f6db5; --accent-ink:#ffffff;
-    --field:#ffffff; --hover:#f2f5f9; --sel:#eef4fb; --stage:#dfe3e8; --kbd:#eef1f4;
-    --err:#b3261e; --focus:#1d5aa0;
-    --stage-ink:#3d444b; --stage-muted:#555c64; --stagebar-bg:rgba(255,255,255,.9);
-    --shadow:0 1px 2px rgba(20,30,50,.06),0 2px 10px rgba(20,30,50,.05);
-    --radius:8px;
+    --window:#ffffff; --card:#f5f5f7; --card-line:#e6e6ea; --ink:#1d1d1f; --muted:#6b6b70;
+    --line:#e0e0e4; --control:#ffffff; --control-line:#d2d2d7; --control-hover:#fafafa; --control-press:#e6e6ea;
+    --control-shadow:0 .5px 1px rgba(0,0,0,.08);
+    --field:#ffffff; --field-line:#d2d2d7;
+    --accent:#0071e3; --accent-press:#0060c2; --accent-ink:#ffffff; --accent-text:#0066cc;
+    --hover:#f0f0f2; --press:#e2e2e6; --track:#ebebee; --segment:#ffffff; --slider:#d5d5da;
+    --thumb:#c4c4c9; --thumb-hover:#98989d; --err:#d70015; --danger:#d70015; --ring:rgba(0,113,227,.45);
+    --popover:rgba(250,250,252,.92); --scrim:rgba(0,0,0,.22);
+    --shadow-pop:0 0 0 .5px rgba(0,0,0,.14),0 10px 32px rgba(0,0,0,.2);
+    --chevrons:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 14' fill='none' stroke='%231d1d1f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5 4 2.2 6.5 5M1.5 9 4 11.8 6.5 9'/%3E%3C/svg%3E");
+    --radius:10px; --radius-control:6px;
   }
   :root[data-theme="dark"]{
     color-scheme:dark;
-    --bg:#121417; --panel:#1b1f24; --panel2:#20252b; --ink:#e7eaee; --muted:#98a1ab;
-    --line:#343b43; --line2:#2a3037; --accent:#5a9be0; --accent-ink:#0d1013;
-    --field:#20252b; --hover:#262c33; --sel:#233445; --stage:#0d1013; --kbd:#2a3037;
-    --err:#ff8a80; --focus:#8fc0ee;
-    --stage-ink:#c9d0d8; --stage-muted:#98a1ab; --stagebar-bg:rgba(27,31,36,.92);
-    --shadow:0 1px 2px rgba(0,0,0,.35),0 2px 12px rgba(0,0,0,.4);
+    --window:#1e1e1e; --card:#2a2a2c; --card-line:#38383a; --ink:#f0f0f2; --muted:#a4a4a9;
+    --line:#3a3a3c; --control:#48484a; --control-line:#545457; --control-hover:#505053; --control-press:#636366;
+    --control-shadow:0 .5px 1px rgba(0,0,0,.3);
+    --field:#1a1a1b; --field-line:#48484a;
+    --accent:#0a74d1; --accent-press:#0861b0; --accent-ink:#ffffff; --accent-text:#4da6ff;
+    --hover:#2f2f31; --press:#434346; --track:#2f2f31; --segment:#636366; --slider:#4c4c4f;
+    --thumb:#5c5c60; --thumb-hover:#8a8a8f; --err:#ff6165; --danger:#ffa3a6; --ring:rgba(77,166,255,.55);
+    --popover:rgba(44,44,46,.92); --scrim:rgba(0,0,0,.45);
+    --shadow-pop:0 0 0 .5px rgba(255,255,255,.16),0 10px 32px rgba(0,0,0,.55);
+    --chevrons:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 14' fill='none' stroke='%23f0f0f2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5 4 2.2 6.5 5M1.5 9 4 11.8 6.5 9'/%3E%3C/svg%3E");
   }
   *{box-sizing:border-box}
   html,body{height:100%}
-  body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-    color:var(--ink);background:var(--bg);overflow:hidden}
-  button{font:inherit;cursor:pointer}
-  a{color:var(--accent)}
+  body{margin:0;font:13px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--ink);background:var(--window);overflow:hidden;-webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit;cursor:default}
+  a{color:var(--accent-text)}
+  .icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;
+    stroke-linejoin:round;flex:0 0 auto}
+  #icons{display:none}
+  *{scrollbar-width:thin;scrollbar-color:var(--thumb) transparent}
 
   /* layout */
-  #app{display:flex;flex-direction:column;height:100vh}
-  header#top{display:flex;align-items:center;gap:14px;padding:9px 16px;background:var(--panel);
-    border-bottom:1px solid var(--line);box-shadow:var(--shadow);z-index:5;flex:0 0 auto}
-  header#top .brand{display:flex;align-items:baseline;gap:10px;min-width:0}
-  header#top .logo{font-weight:800;font-size:20px;letter-spacing:-.02em}
-  header#top .logo .min{color:var(--accent)}
-  header#top .tag{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  header#top .spacer{flex:1 1 auto}
-  .pill{display:inline-flex;align-items:center;gap:7px;text-decoration:none;padding:7px 13px;border-radius:999px;
-    font-weight:600;font-size:13px;border:1px solid var(--line)}
-  .pill.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-  .pill.ghost{background:var(--panel);color:var(--ink)}
-  .pill.ghost:hover{background:var(--hover)}
-  .themesel{width:auto;padding:6px 10px;font-size:12.5px;border-radius:999px;
-    border:1px solid var(--line);background:var(--panel);color:var(--ink)}
-
+  #app{display:flex;flex-direction:column;height:100vh;height:100dvh}
   main{display:flex;flex:1 1 auto;min-height:0}
-  #side{flex:0 0 344px;background:var(--panel);border-right:1px solid var(--line);
-    display:flex;flex-direction:column;min-height:0}
-  #tabs{display:flex;border-bottom:1px solid var(--line);flex:0 0 auto}
-  #tabs button{flex:1;padding:10px 4px;background:none;border:none;border-bottom:2px solid transparent;
-    color:var(--muted);font-weight:600;font-size:12.5px}
-  #tabs button.active{color:var(--accent);border-bottom-color:var(--accent)}
-  #tabs button:hover{color:var(--ink)}
-  #panels{overflow-y:auto;overflow-x:hidden;flex:1 1 auto;padding:6px 12px 26px}
+  #stage{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+  #side{flex:0 0 332px;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  #side[hidden]{display:none}
+
+  /* toolbar: the title and the data at the left, getting around the map in
+     the middle, output at the right */
+  #toolbar{display:flex;align-items:center;gap:12px;padding:5px 10px;border-bottom:1px solid var(--line);
+    flex:0 0 auto;user-select:none;-webkit-user-select:none}
+  #toolbar h1{margin:0 8px 0 6px;font-size:15px;font-weight:700;letter-spacing:-.01em}
+  .tools{display:flex;gap:2px;flex:0 0 auto}
+  .tools.left,.tools.right{flex:1 1 0}
+  .tools.left{align-items:center}
+  .tools.right{justify-content:flex-end;position:relative}
+  .tool{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:52px;padding:5px 7px 4px;
+    border:none;border-radius:7px;background:none;color:var(--ink)}
+  .tool span{font-size:11px;line-height:1.2;color:var(--muted);white-space:nowrap}
+  .tool:disabled{opacity:.35}
+  .tool:not(:disabled):hover{background:var(--hover)}
+  .tool:not(:disabled):active{background:var(--press)}
+  .tool.on{background:var(--track);color:var(--accent-text)}
+  .tool.on span{color:inherit}
+
+  /* pull-down menu */
+  #moreMenu{position:absolute;top:calc(100% + 6px);right:0;z-index:20;width:236px;padding:5px;border-radius:10px;
+    background:var(--popover);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);
+    box-shadow:var(--shadow-pop)}
+  #moreMenu[hidden]{display:none}
+  #moreMenu .item{display:block;width:100%;padding:5px 9px;border:none;border-radius:5px;background:none;
+    color:var(--ink);text-align:left;text-decoration:none}
+  #moreMenu .item:hover,#moreMenu .item:focus-visible{background:var(--accent);color:var(--accent-ink);outline:none}
+  #moreMenu .appearance{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 5px 4px 9px}
+  #moreMenu .appearance select{width:auto}
+  #moreMenu .narrow{display:none}
+  #moreMenu hr{border:none;border-top:1px solid var(--line);margin:5px 9px}
+
+  /* inspector */
+  #tabs,.seg{display:flex;padding:2px;border-radius:8px;background:var(--track)}
+  #tabs{margin:12px 12px 4px;flex:0 0 auto}
+  #tabs button,.seg button{flex:1 1 auto;padding:4px 8px;border:none;border-radius:6px;background:none;
+    color:var(--ink);white-space:nowrap}
+  #tabs button{font-weight:500}
+  #tabs button.active,.seg button.on{background:var(--segment);
+    box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.14)}
+  #panels{overflow-y:auto;overflow-x:hidden;flex:1 1 auto;padding:0 12px 18px}
   .tabpage{display:none}
   .tabpage.active{display:block}
+  #sidefoot{flex:0 0 auto;padding:9px 12px;border-top:1px solid var(--line)}
 
-  #stage{flex:1 1 auto;min-width:0;position:relative;background:var(--stage);display:flex;
-    flex-direction:column;overflow:hidden}
+  /* the map, the filter under it as in PyMappr (its values scroll sideways),
+     and the status bar */
   #mapwrap{position:relative;flex:1 1 auto;min-height:0}
-  /* the bar under the map: the filter, as in PyMappr, whose values scroll
-     sideways, and the zoom buttons; on a narrow screen they take a row each */
-  #mapbar{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 10px;
-    background:var(--panel);border-top:1px solid var(--line)}
-  #filterbar{flex:1 1 320px;display:flex;align-items:center;gap:8px;min-width:0}
-  #filterbar[hidden]{display:none}
-  #filterbar .lbl{color:var(--muted);font-size:12.5px;white-space:nowrap}
-  #filterbar select{width:auto;max-width:170px;padding:5px 7px}
-  #filterbar .btn{flex:0 0 auto}
-  #filterVals{flex:1 1 auto;min-width:0;display:flex;gap:12px;overflow-x:auto;white-space:nowrap;padding:2px 0}
-  #filterVals label{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;flex:0 0 auto;cursor:pointer}
   /* touch-action:none hands touch drags to the map (pan, spin, place, move
      the legend) instead of scrolling the page. */
   svg#map{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none;
     user-select:none;-webkit-user-select:none}
   svg#map.panning{cursor:grabbing}
-  #zoomctl{margin-left:auto;display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
-  #zoomctl button{width:34px;height:30px;border:none;border-left:1px solid var(--line);
-    background:var(--panel);color:var(--ink);font-size:16px;line-height:1;padding:0}
-  #zoomctl button:first-child{border-left:none}
-  #zoomctl button:hover{background:var(--hover)}
-  #stage .hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
-    color:var(--stage-muted);text-align:center;max-width:340px;pointer-events:none}
-  #stage .hint .lead{font-size:15px;font-weight:600;color:var(--stage-ink)}
-  #stagebar{position:absolute;left:10px;bottom:10px;max-width:min(560px,calc(100% - 20px));
-    background:var(--stagebar-bg);border:1px solid var(--line);border-radius:7px;padding:4px 8px;
-    font-size:12px;color:var(--muted);backdrop-filter:blur(3px);pointer-events:none}
-  #stagebar .note{color:var(--err);margin-top:2px}
-  .subopts{margin:2px 0 8px 24px}
+  #filterbar{flex:0 0 auto;display:flex;align-items:center;gap:8px;min-width:0;padding:8px 12px;
+    border-top:1px solid var(--line)}
+  #filterbar[hidden]{display:none}
+  #filterbar .lbl{white-space:nowrap}
+  #filterbar select{width:auto;max-width:170px}
+  #filterbar .btn{flex:0 0 auto}
+  #filterVals{flex:1 1 auto;min-width:0;display:flex;gap:12px;overflow-x:auto;white-space:nowrap;padding:3px}
+  #filterVals label{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto}
+  /* One line of fixed height: a bar that grew with its text would resize the
+     map, and the map's size can change the text. */
+  #stagebar{flex:0 0 auto;height:25px;line-height:24px;padding:0 12px;overflow-x:auto;scrollbar-width:none;white-space:nowrap;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+  #stagenotes{position:absolute;left:10px;bottom:10px;max-width:min(560px,calc(100% - 20px));padding:6px 10px;
+    border-radius:8px;background:var(--popover);box-shadow:var(--shadow-pop);color:var(--err);font-size:12px;pointer-events:none}
+  #stagenotes[hidden]{display:none}
+  /* the welcome card, low on the map so the world stays in view */
+  .hint{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);width:min(380px,calc(100% - 32px));
+    padding:16px 18px;border-radius:14px;text-align:center;background:var(--popover);
+    backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);box-shadow:var(--shadow-pop)}
+  .hint .lead{font-size:15px;font-weight:600}
+  .hint p{margin:3px 0 12px;color:var(--muted)}
+  .hint .btnrow{justify-content:center}
+  .hint .btnrow>*{flex:0 1 auto}
+  #stage.placing .hint{display:none!important}
 
-  /* controls */
-  .sec{border:1px solid var(--line2);border-radius:var(--radius);margin:10px 0;background:var(--panel2)}
-  .sec>summary{list-style:none;cursor:pointer;padding:9px 11px;font-weight:700;font-size:12.5px;
-    display:flex;align-items:center;gap:7px;user-select:none}
+  /* group boxes: the heading outside, the controls on a card */
+  .sec{margin:14px 0 0}
+  .sec>summary{list-style:none;padding:2px 4px;font-weight:600;display:flex;align-items:center;
+    justify-content:space-between;border-radius:5px;user-select:none;-webkit-user-select:none}
   .sec>summary::-webkit-details-marker{display:none}
-  .sec>summary::before{content:"▸";color:var(--muted);font-size:11px;transition:transform .12s}
-  .sec[open]>summary::before{transform:rotate(90deg)}
-  .sec .body{padding:2px 11px 11px}
+  .sec>summary::after{content:"";width:6px;height:6px;margin-right:4px;border:solid var(--muted);
+    border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+  .sec[open]>summary::after{transform:translateY(-2px) rotate(45deg)}
+  .sec .body{margin-top:5px;padding:10px 12px;border:1px solid var(--card-line);border-radius:var(--radius);
+    background:var(--card)}
   .row{display:flex;align-items:center;gap:8px;margin:7px 0}
   .row.wrap{flex-wrap:wrap}
-  .row label.lbl{flex:0 0 auto;color:var(--muted);font-size:12.5px}
-  .row .grow{flex:1 1 auto;min-width:0}
-  label.block{display:block;color:var(--muted);font-size:12px;margin:9px 0 3px}
-  select,input[type=text],input[type=number],textarea{
-    width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--field);
-    color:var(--ink);font:inherit}
-  select:focus,input:focus,textarea:focus{outline:2px solid var(--focus);border-color:var(--accent)}
-  /* Buttons, links and the collapsible summaries carry no focus style of their own,
-     so keyboard users get the ring here. :focus-visible keeps it off mouse clicks. */
-  a:focus-visible,button:focus-visible,summary:focus-visible,
-  .ds:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  textarea{resize:vertical;min-height:96px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
-  input[type=range]{width:100%}
-  input[type=color]{width:34px;height:28px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer}
-  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 11px;border:1px solid var(--line);
-    border-radius:7px;background:var(--panel);color:var(--ink);font-weight:600;font-size:13px}
-  .btn:hover{background:var(--hover)}
-  .btn.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-  .btn.pri:hover{filter:brightness(1.05)}
-  .btn.sm{padding:6px 9px;font-size:12px}
-  .btn:disabled,input:disabled,select:disabled{opacity:.5;cursor:default}
-  .btn:disabled:hover{background:var(--panel)}
+  .row label.lbl{flex:0 0 auto}
+  .row .grow{flex:1 1 0;min-width:0}
+  .row label.lbl.grow{flex:1 1 0}
+  .row label.lbl.grow+select.grow{flex:0 1 58%}
+  .sec .body>:first-child{margin-top:0}
+  .sec .body>:last-child{margin-bottom:0}
+  label.block{display:block;margin:10px 0 4px}
+  /* one legend entry: its name and place in the order, then its look */
+  .entry{padding:8px 0;border-top:1px solid var(--card-line)}
+  .entry:first-child{padding-top:0;border-top:none}
+  .entry.child{padding-left:16px}
+  .entry .row{margin:0;gap:6px}
+  .entry .row+.row{margin-top:6px;padding-left:21px}
+  .subopts{margin:2px 0 8px 22px}
+
+  /* controls */
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:26px;padding:3px 12px;
+    border:1px solid var(--control-line);border-radius:var(--radius-control);background:var(--control);
+    box-shadow:var(--control-shadow);color:var(--ink);font-weight:500;text-decoration:none;white-space:nowrap}
+  .btn:hover{background:var(--control-hover)}
+  .btn:active{background:var(--control-press)}
+  .btn.pri,.btn.on{background:var(--accent);border-color:transparent;color:var(--accent-ink)}
+  .btn.pri:active,.btn.on:active{background:var(--accent-press)}
+  .btn.danger{color:var(--danger)}
+  .btn.sm{padding:3px 9px}
+  .btn.arrow{flex:0 0 auto;min-height:24px;padding:0 6px}
   .btn.full{width:100%}
-  .btn.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-  .btnrow{display:flex;gap:7px;flex-wrap:wrap}
+  .btn:disabled,input:disabled,select:disabled{opacity:.45}
+  .row:has(>:disabled) label,.check:has(:disabled){color:var(--muted)}
+  .btnrow{display:flex;gap:8px;flex-wrap:wrap}
+  .btnrow+.btnrow{margin-top:8px}
   .btnrow>*{flex:1 1 auto}
-  .check{display:flex;align-items:center;gap:8px;margin:7px 0;font-size:13px}
-  .check input{width:16px;height:16px}
+  select,input[type=text],input[type=number],textarea{width:100%;min-height:26px;padding:3px 8px;
+    border:1px solid var(--field-line);border-radius:var(--radius-control);background:var(--field);
+    color:var(--ink);font:inherit}
+  select{appearance:none;-webkit-appearance:none;padding-right:22px;text-overflow:ellipsis;font-weight:500;
+    background:var(--control) var(--chevrons) no-repeat right 7px center/8px 14px;
+    border-color:var(--control-line);box-shadow:var(--control-shadow)}
+  textarea{resize:vertical;min-height:110px;padding:7px 8px;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  ::placeholder{color:var(--muted);opacity:.8}
+  input[type=checkbox]{appearance:none;-webkit-appearance:none;flex:0 0 auto;width:15px;height:15px;margin:0;
+    border:1px solid var(--control-line);border-radius:4px;background:var(--control);box-shadow:var(--control-shadow)}
+  input[type=checkbox]:checked{border-color:transparent;background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.4 7.4 6 10l4.8-6'/%3E%3C/svg%3E") center/100% no-repeat}
+  input[type=color]{flex:0 0 auto;width:42px;height:24px;padding:0;border:1px solid var(--control-line);
+    border-radius:var(--radius-control);background:var(--control);box-shadow:var(--control-shadow)}
+  input[type=color]::-webkit-color-swatch-wrapper{padding:3px}
+  input[type=color]::-webkit-color-swatch{border:1px solid rgba(128,128,128,.35);border-radius:3px}
+  input[type=color]::-moz-color-swatch{border:1px solid rgba(128,128,128,.35);border-radius:3px}
+  /* --fill is the share of the track left of the knob, set by paintSliders() */
+  input[type=range]{appearance:none;-webkit-appearance:none;display:block;width:100%;height:20px;margin:0;background:none}
+  input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;
+    background:linear-gradient(to right,var(--accent) var(--fill,0%),var(--slider) var(--fill,0%))}
+  input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--slider)}
+  input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:var(--accent)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-7px;border-radius:50%;
+    background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.3)}
+  input[type=range]::-moz-range-thumb{width:18px;height:18px;border:none;border-radius:50%;
+    background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.3)}
+  .check{display:flex;align-items:center;gap:7px;margin:7px 0}
   .muted{color:var(--muted);font-size:12px}
-  .hintline{color:var(--muted);font-size:11.5px;margin:4px 0 0}
-  .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
-  .seg button{background:var(--panel);border:none;padding:6px 10px;font-size:12.5px;color:var(--muted);border-left:1px solid var(--line)}
-  .seg button:first-child{border-left:none}
-  .seg button.on{background:var(--accent);color:var(--accent-ink)}
-  .valbadge{flex:0 0 auto;min-width:34px;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px}
+  .hintline{color:var(--muted);font-size:11px;margin:5px 0 0}
+  .valbadge{flex:0 0 auto;min-width:34px;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+  :is(a,button,summary,input,select,textarea,[tabindex]):focus{outline:none}
+  :is(a,button,summary,select,input,[tabindex="0"]):focus-visible,
+  :is(input[type=text],input[type=number],textarea):focus{outline:3px solid var(--ring);outline-offset:0}
 
   /* datasets list */
-  #dslist{margin:6px 0;border:1px solid var(--line);border-radius:7px;overflow:hidden}
-  .ds{display:flex;align-items:center;gap:8px;padding:7px 9px;border-top:1px solid var(--line2);cursor:pointer}
-  .ds:first-child{border-top:none}
-  .ds.sel{background:var(--sel)}
-  .ds .sw{flex:0 0 auto;width:14px;height:14px;border-radius:3px;border:1px solid rgba(0,0,0,.15)}
-  .ds .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-  .ds .ct{flex:0 0 auto;color:var(--muted);font-size:11px}
-  .ds .vis{flex:0 0 auto;width:16px;height:16px}
-  #dsempty{padding:12px 10px;color:var(--muted);font-size:12.5px;text-align:center}
+  #dslist{margin:2px 0 8px;padding:4px;min-height:74px;border:1px solid var(--field-line);
+    border-radius:var(--radius-control);background:var(--field)}
+  .ds{display:flex;align-items:center;gap:7px;padding:4px 7px;border-radius:5px}
+  .ds.sel{background:var(--accent);color:var(--accent-ink)}
+  .ds .sw{flex:0 0 auto;width:12px;height:12px;border-radius:50%;box-shadow:0 0 0 1px rgba(128,128,128,.4)}
+  .ds.sel .sw{box-shadow:0 0 0 1.5px #fff}
+  .ds.sel .vis:checked{border-color:rgba(255,255,255,.7)}
+  .ds .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ds .ct{flex:0 0 auto;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+  .ds.sel .ct{color:inherit}
+  #dsempty{padding:14px 10px;color:var(--muted);font-size:12px;text-align:center}
 
-  /* modal */
-  .modal-bg{position:fixed;inset:0;background:rgba(20,26,34,.44);display:none;align-items:center;justify-content:center;z-index:40;padding:18px}
+  /* dialogs */
+  .modal-bg{position:fixed;inset:0;background:var(--scrim);display:none;align-items:center;justify-content:center;z-index:40;padding:18px}
   .modal-bg.on{display:flex}
-  .modal{background:var(--panel);border-radius:12px;box-shadow:0 18px 50px rgba(10,20,40,.28);width:min(560px,100%);
-    max-height:88vh;display:flex;flex-direction:column;overflow:hidden}
-  .modal h3{margin:0;padding:15px 18px;border-bottom:1px solid var(--line);font-size:15px}
-  .modal .mbody{padding:16px 18px;overflow:auto}
-  .modal .mfoot{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:9px;justify-content:flex-end}
-  .maptbl{width:100%;border-collapse:collapse;font-size:12.5px}
-  .maptbl th,.maptbl td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line2);vertical-align:middle}
-  .maptbl th{color:var(--muted);font-weight:600}
-  .maptbl td.samp{color:var(--muted);font-family:ui-monospace,Consolas,monospace;font-size:11.5px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .err{color:var(--err);font-size:12.5px;margin-top:8px}
+  .modal{display:flex;flex-direction:column;width:min(520px,100%);max-height:88vh;overflow:hidden;border-radius:14px;
+    background:var(--window);box-shadow:var(--shadow-pop);animation:appear .16s ease-out}
+  @keyframes appear{from{opacity:0;transform:scale(.97)}}
+  .modal h3{margin:0;padding:18px 20px 0;font-size:15px;font-weight:700}
+  .modal .mbody{padding:10px 20px 4px;overflow:auto}
+  .modal .mfoot{padding:14px 20px 18px;display:flex;gap:8px;justify-content:flex-end}
+  .modal .mfoot .btn{min-width:78px}
+  .modal .row label.lbl:first-child{text-align:right}
+  .modal.alert{width:min(290px,100%);text-align:center}
+  .modal.alert h3{padding-top:22px;font-size:13px}
+  .modal.alert p{margin:0;font-size:12px}
+  .modal.alert .mfoot{padding:14px 16px 16px}
+  .modal.alert .mfoot .btn{flex:1 1 0;min-height:28px}
+  .maptbl{width:100%;border-collapse:collapse}
+  .maptbl th,.maptbl td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+  .maptbl th{color:var(--muted);font-size:11px;font-weight:600}
+  .maptbl td.samp{color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .err{color:var(--err);font-size:12px;margin-top:8px}
   .mbody ul{margin:8px 0;padding-left:20px}
   .mbody li{margin:4px 0}
   ul.notice{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
-  kbd{background:var(--kbd);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font:inherit;font-size:11px}
-  @media (max-width:820px){
+
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  @media (max-width:980px){
+    .tool{min-width:0;padding:7px}
+    .tool span{display:none}
     #side{flex-basis:300px}
-    header#top .tag{display:none}
+    #tabs button{padding:4px 5px}
   }
-  /* Below ~640px a fixed-width side panel leaves the map too narrow to read,
-     so the two stack: controls above at a capped height, map taking the rest.
-     Controls also grow to a 44px tap target at this size. */
+  /* Below ~640px a side panel leaves the map too narrow to read, so the
+     inspector goes under it at a capped height, and controls grow to a
+     finger's size. */
   @media (max-width:640px){
-    header#top{flex-wrap:wrap;gap:9px;padding:8px 11px}
-    header#top .logo{font-size:18px}
-    header#top .spacer{flex-basis:100%;height:0}
+    #toolbar{gap:4px;padding:4px 6px}
+    #toolbar h1,.tool.wide{display:none}
+    .tools{gap:0}
+    .tool{padding:10px 8px}
     main{flex-direction:column}
-    #side{flex:0 0 auto;max-height:46vh;border-right:none;border-bottom:1px solid var(--line)}
-    #stage{flex:1 1 auto;min-height:0}
-    #tabs button{padding:13px 4px}
-    .btn{padding:11px 12px}
-    .btn.sm{padding:10px 10px}
-    .pill{padding:10px 14px}
-    .seg button{padding:10px 12px}
-    .check input{width:18px;height:18px}
+    #side{flex:0 0 auto;height:44vh;height:44dvh;border-left:none;border-top:1px solid var(--line)}
+    #tabs button{padding:9px 4px}
+    .seg button{padding:8px 6px}
+    .btn,select,input[type=text],input[type=number]{min-height:38px}
+    .btn.arrow{min-height:34px;padding:0 10px}
+    input[type=checkbox]{width:20px;height:20px}
+    input[type=color]{height:34px}
+    #moreMenu .item{display:block;padding:10px 9px}
+    #sidefoot{display:none}
+    .hint{bottom:12px;padding:12px}
     .modal-bg{padding:10px}
-    .modal{width:100%;max-height:92vh}
+    .modal{max-height:92vh}
   }
+  @media (max-width:345px){.tool{padding:10px 6px}}
 </style>
 </head>
 <body>
+<!-- The line icons, drawn after PyMappr's (pymappr/ui/icons.py): SF Symbols may
+     not be used outside Apple's platforms. -->
+<svg id="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-add-data" viewBox="0 0 24 24"><path d="M11.5 20.5H4v-17h16v8M4 9h16M4 14.5h7.5M10 9v11.5M18 14.5v7M14.5 18h7"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><path d="M8.5 5H5v16h14V5h-3.5M8.5 3h7v4h-7zM8.5 12h7M8.5 16h7"/></symbol>
+  <symbol id="i-add-points" viewBox="0 0 24 24"><path d="M10 21l-3.8-5.6-1.8-4-.2-3 1.2-3 2.2-1.8L10 3l2.4.6 2.2 1.8 1.2 3-.2 2.8M10 21l2.4-3.4M18 14.5v7M14.5 18h7"/><circle cx="10" cy="8.8" r="2.4"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5l9-8 9 8M5.5 9.6v10.9h13V9.6M10 20.5v-6h4v6"/></symbol>
+  <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15.2 15.2L21 21M7 10h6"/></symbol>
+  <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15.2 15.2L21 21M7 10h6M10 7v6"/></symbol>
+  <symbol id="i-place" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v6M12 15.5v6M2.5 12h6M15.5 12h6"/></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24"><path d="M8.5 9.5H5V21h14V9.5h-3.5M12 15V2.8M8.4 6.2L12 2.6l3.6 3.6"/></symbol>
+  <symbol id="i-inspector" viewBox="0 0 24 24"><path d="M3 4.5h18v15H3zM14.5 4.5v15M17 8h1.6M17 11h1.6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h.01M12 12h.01M16 12h.01" stroke-width="2.2"/></symbol>
+</svg>
 <div id="app">
-  <header id="top">
-    <div class="brand">
-      <span class="logo"><span class="min">Mini</span>Mappr</span>
-      <span class="tag">a lite, in-browser edition of PyMappr</span>
+  <header id="toolbar">
+    <div class="tools left">
+      <h1>MiniMappr</h1>
+      <button type="button" class="tool" data-press="btnCsv" title="Add points from a CSV or TSV file" aria-label="Add data">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-add-data"/></svg><span>Add Data</span></button>
+      <button type="button" class="tool wide" data-press="btnPaste" title="Paste a table of points" aria-label="Paste table">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paste"/></svg><span>Paste Table</span></button>
+      <button type="button" class="tool" data-press="btnManual" title="Type or paste coordinates" aria-label="Enter points">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-add-points"/></svg><span>Enter Points</span></button>
     </div>
-    <span class="spacer"></span>
-    <select id="themeSelect" class="themesel" aria-label="Colour theme">
-      <option value="system">System theme</option>
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
-    </select>
-    <button type="button" class="pill ghost" id="resetAll" title="Remove all data and restore default settings">Reset</button>
-    <a class="pill ghost" id="aboutBtn" href="#">About</a>
-    <a class="pill primary" href="https://github.com/CalebHendren/PyMappr/releases" target="_blank" rel="noopener">Get full PyMappr ↓</a>
+    <div class="tools" role="group" aria-label="Map">
+      <button type="button" class="tool" id="zoomReset" title="Show the whole map (0)" aria-label="Show the whole map">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Whole Map</span></button>
+      <button type="button" class="tool" id="zoomOut" title="Zoom out (−)" aria-label="Zoom out">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-zoom-out"/></svg><span>Zoom Out</span></button>
+      <button type="button" class="tool" id="zoomIn" title="Zoom in (+)" aria-label="Zoom in">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-zoom-in"/></svg><span>Zoom In</span></button>
+      <button type="button" class="tool" id="toolPlace" data-press="btnPlace" title="Click the map to add points" aria-label="Place points on the map" aria-pressed="false">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-place"/></svg><span>Place Points</span></button>
+    </div>
+    <div class="tools right">
+      <button type="button" class="tool" id="toolExport" title="Save the map as an image, PDF or SVG" aria-label="Export">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-export"/></svg><span>Export</span></button>
+      <button type="button" class="tool on" id="toolInspector" title="Show or hide the inspector" aria-label="Inspector" aria-pressed="true">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-inspector"/></svg><span>Inspector</span></button>
+      <button type="button" class="tool" id="moreBtn" title="Appearance, reset and about" aria-label="More" aria-expanded="false" aria-controls="moreMenu">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more"/></svg><span>More</span></button>
+      <div id="moreMenu" hidden>
+        <div class="appearance"><label for="themeSelect">Appearance</label>
+          <select id="themeSelect">
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select></div>
+        <hr>
+        <button type="button" class="item" id="resetAll">Reset MiniMappr…</button>
+        <hr>
+        <a class="item narrow" href="https://github.com/CalebHendren/PyMappr/releases" target="_blank" rel="noopener">Get PyMappr for Desktop</a>
+        <button type="button" class="item" id="aboutBtn">About MiniMappr</button>
+      </div>
+    </div>
   </header>
 
   <main>
-    <aside id="side">
+    <div id="stage">
+      <div id="mapwrap">
+        <svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div id="stagenotes" role="status" hidden></div>
+        <div class="hint" id="emptyHint">
+          <div class="lead">Put Your Points on the Map</div>
+          <p>Add a CSV, paste a table or type coordinates.</p>
+          <div class="btnrow">
+            <button type="button" class="btn" data-sample="beetles">Try a Sample</button>
+            <button type="button" class="btn pri" data-press="btnCsv">Add Data File…</button>
+          </div>
+        </div>
+      </div>
+      <!-- under the map, so neither covers a corner the legend, compass or
+           scale bar may use: the filter (which values of the selected dataset
+           are drawn) and the status bar -->
+      <div id="filterbar" hidden>
+        <label for="filterCol" class="lbl">Filter by</label>
+        <select id="filterCol"></select>
+        <button class="btn sm" id="filterAll" disabled>All</button>
+        <button class="btn sm" id="filterNone" disabled>None</button>
+        <div id="filterVals" aria-label="Values to show"></div>
+      </div>
+      <div id="stagebar" role="status"></div>
+    </div>
+
+    <aside id="side" aria-label="Inspector">
       <nav id="tabs">
         <button data-tab="data" class="active">Data</button>
         <button data-tab="style">Style</button>
@@ -228,15 +380,15 @@
             <summary>Add points</summary>
             <div class="body">
               <div class="btnrow">
-                <button class="btn pri" id="btnCsv">Add CSV / TSV…</button>
-                <button class="btn" id="btnPaste">Paste table…</button>
+                <button class="btn pri" id="btnCsv">Add Data File…</button>
+                <button class="btn" id="btnPaste">Paste Table…</button>
               </div>
-              <div class="btnrow" style="margin-top:7px">
-                <button class="btn" id="btnManual">Manual entry…</button>
-                <button class="btn" id="btnPlace">Place on map</button>
+              <div class="btnrow">
+                <button class="btn" id="btnManual">Enter Points…</button>
+                <button class="btn" id="btnPlace">Place Points</button>
               </div>
               <p class="hintline" id="placeHint" style="display:none">Click the
-                map to drop points into a manual dataset. Click <b>Place on map</b>
+                map to drop points into a manual dataset. Click <b>Place Points</b>
                 again to stop.</p>
               <input type="file" id="fileInput" accept=".csv,.tsv,.txt" style="display:none">
               <label class="block">Or load a sample dataset</label>
@@ -254,13 +406,13 @@
             <summary>Datasets</summary>
             <div class="body">
               <div id="dslist"><div id="dsempty">No data yet. Add a CSV, paste a table, or load a sample.</div></div>
-              <div class="btnrow" style="margin-top:8px">
+              <div class="btnrow">
                 <button class="btn sm" id="btnEdit" disabled>Edit…</button>
                 <button class="btn sm" id="btnRemove" disabled>Remove</button>
-                <button class="btn sm" id="btnClear">Clear all</button>
+                <button class="btn sm" id="btnClear" disabled>Clear All</button>
               </div>
-              <div class="btnrow" style="margin-top:7px">
-                <button class="btn sm" id="btnCombine" disabled>Combine columns…</button>
+              <div class="btnrow">
+                <button class="btn sm" id="btnCombine" disabled>Combine Columns…</button>
               </div>
               <p class="hintline">Combine columns joins e.g. Genus and Species into one
                 column and groups by it, so a legend row reads <i>Eleusis chapadensis</i>.</p>
@@ -270,7 +422,16 @@
 
         <!-- style tab -->
         <section class="tabpage" data-page="style">
-          <p class="muted" id="styleFor" style="margin:8px 2px">Select a dataset to style it.</p>
+          <details class="sec" open>
+            <summary>Publication style</summary>
+            <div class="body">
+              <button class="btn full" id="btnPublication">Apply Publication Style</button>
+              <p class="hintline">For every dataset: black &amp; white points with black outlines and
+                varied shapes, a plain boxed legend with italic names, and 600 DPI export. Entries
+                restyled under <b>Per-group overrides</b> keep their styling.</p>
+            </div>
+          </details>
+          <p class="muted" id="styleFor" style="margin:14px 4px 0">Select a dataset to style it.</p>
           <div id="styleControls" style="display:none">
             <details class="sec" open>
               <summary>Grouping</summary>
@@ -281,21 +442,10 @@
                   <select id="colorBy" class="grow"></select></div>
                 <div class="row"><label class="lbl grow">Symbol by</label>
                   <select id="symbolBy" class="grow"></select></div>
-                <p class="hintline">Setting <b>Symbol by</b> builds a compact colour + symbol legend
-                  (e.g. colour by Family, symbol by Genus).</p>
+                <p class="hintline"><b>Symbol by</b> takes the place of Group by and builds a compact
+                  color and symbol legend, e.g. color by Family, symbol by Genus. Color by needs
+                  one of the two.</p>
                 <label class="check"><input type="checkbox" id="varySymbols"> Vary symbols per group</label>
-                <div class="row"><label class="lbl grow">Palette</label>
-                  <select id="paletteSel" class="grow">
-                    <option value="Default">Default</option>
-                    <option value="Colourblind safe (Okabe-Ito)">Colourblind safe (Okabe-Ito)</option>
-                    <option value="Black &amp; white">Black &amp; white</option>
-                  </select></div>
-                <div class="row"><label class="lbl grow">Point outline</label>
-                  <input type="color" id="pointEdgeColor" value="#ffffff" aria-label="Point outline colour">
-                  <input type="number" id="pointEdgeWidth" min="0" max="3" step="0.1" value="0.5"
-                    style="width:64px" aria-label="Point outline width" title="Width in pt (0 = none)"></div>
-                <p class="hintline">The outline keeps overlapping points apart. Use a black one with
-                  <b>Black &amp; white</b>, whose white points need it.</p>
               </div>
             </details>
 
@@ -304,15 +454,16 @@
               <div class="body">
                 <div class="row"><label class="lbl grow">Base shape</label>
                   <select id="baseMarker" class="grow"></select></div>
-                <div class="row"><label class="lbl">Base colour</label>
-                  <input type="color" id="baseColor"><span class="grow"></span>
-                  <label class="lbl">Size</label><span id="sizeVal" class="valbadge">30</span></div>
+                <div class="row"><label class="lbl grow">Base color</label>
+                  <input type="color" id="baseColor"></div>
+                <div class="row"><label class="lbl grow">Size</label>
+                  <span id="sizeVal" class="valbadge">30</span></div>
                 <input type="range" id="sizeRange" min="6" max="200" step="2" value="30">
                 <div class="row"><label class="lbl grow">Opacity</label>
                   <span id="opacityVal" class="valbadge">1.0</span></div>
                 <input type="range" id="opacityRange" min="0.1" max="1" step="0.05" value="1">
-                <p class="hintline">Base colour/shape apply when a single group is shown; grouped
-                  datasets get palette colours automatically.</p>
+                <p class="hintline">Grouped points take their colors from the palette, so the
+                  base color is for ungrouped data.</p>
               </div>
             </details>
 
@@ -320,10 +471,28 @@
               <summary>Per-group overrides</summary>
               <div class="body">
                 <div id="groupList" class="muted">Group the data to fine-tune each entry.</div>
-                <button class="btn sm" id="resetStyles" style="margin-top:8px">Reset group styles</button>
+                <button class="btn sm" id="resetStyles" style="margin-top:8px">Reset Group Styles</button>
               </div>
             </details>
           </div>
+
+          <details class="sec" open>
+            <summary>Points (all datasets)</summary>
+            <div class="body">
+              <div class="row"><label class="lbl grow">Palette</label>
+                <select id="paletteSel" class="grow">
+                  <option value="Default">Default</option>
+                  <option value="Colourblind safe (Okabe-Ito)">Colorblind safe (Okabe-Ito)</option>
+                  <option value="Black &amp; white">Black &amp; white</option>
+                </select></div>
+              <div class="row"><label class="lbl grow">Outline</label>
+                <input type="color" id="pointEdgeColor" value="#ffffff" aria-label="Point outline color">
+                <input type="number" id="pointEdgeWidth" min="0" max="3" step="0.1" value="0.5"
+                  style="width:64px" aria-label="Point outline width" title="Width in pt (0 = none)"></div>
+              <p class="hintline">The outline keeps overlapping points apart. Use a black one with
+                <b>Black &amp; white</b>, whose white points need it.</p>
+            </div>
+          </details>
         </section>
 
         <!-- map tab -->
@@ -336,12 +505,11 @@
               <div class="row"><label class="lbl grow">Projection</label>
                 <select id="projection" class="grow"></select></div>
               <div id="originRow" style="display:none">
-                <div class="row"><label class="lbl grow">Centre longitude</label>
+                <div class="row"><label class="lbl grow">Center longitude</label>
                   <input type="number" id="centerLon" step="5" style="width:96px"></div>
-                <div class="row"><label class="lbl grow">Centre latitude</label>
+                <div class="row"><label class="lbl grow">Center latitude</label>
                   <input type="number" id="centerLat" step="5" style="width:96px"></div>
-                <p class="hintline">Centre for the Globe and Lambert projections. Scroll or
-                use + and − to zoom; drag to pan.</p>
+                <p class="hintline">The point the map is centered on. Dragging the globe spins it.</p>
               </div>
               <label class="block">Orientation</label>
               <div class="seg" id="orientSeg">
@@ -355,16 +523,26 @@
             <summary>Basemap</summary>
             <div class="body">
               <label class="check"><input type="checkbox" id="showLand" checked> Land fill</label>
-              <div class="row"><label class="lbl">Land colour</label><input type="color" id="landColor" value="#ffffff"></div>
+              <div class="row"><label class="lbl grow">Land color</label><input type="color" id="landColor" value="#ffffff"></div>
               <label class="check"><input type="checkbox" id="showBorders" checked> Country borders</label>
               <label class="check"><input type="checkbox" id="showCoast" checked> Coastlines</label>
+              <div class="row"><label class="lbl grow">Line weight</label>
+                <span id="lwVal" class="valbadge">1.0</span></div>
+              <input type="range" id="lineWidth" min="0.25" max="3" step="0.25" value="1">
               <label class="block">Ocean</label>
               <div class="seg" id="oceanSeg">
                 <button data-ocean="none" class="on">None</button>
                 <button data-ocean="grey">Grey</button>
                 <button data-ocean="blue">Blue</button>
               </div>
-              <label class="block">Graticule (grid)</label>
+              <div class="row"><label class="lbl grow">Background</label><input type="color" id="matColor" value="#ffffff"></div>
+            </div>
+          </details>
+
+          <details class="sec" open>
+            <summary>Grid</summary>
+            <div class="body">
+              <label class="block">Spacing</label>
               <div class="seg" id="gratSeg">
                 <button data-grat="0" class="on">Off</button>
                 <button data-grat="1">1°</button>
@@ -380,11 +558,20 @@
           </details>
 
           <details class="sec">
-            <summary>Decorations</summary>
+            <summary>Title and point labels</summary>
             <div class="body">
               <label class="block">Map title</label>
               <input type="text" id="mapTitle" placeholder="(optional)">
-              <label class="check"><input type="checkbox" id="showCompass"> Compass (north arrow)</label>
+              <label class="check"><input type="checkbox" id="showLabels"> Show point labels</label>
+              <p class="hintline">Labels come from a column imported as Label, or from the text after
+                a typed point.</p>
+            </div>
+          </details>
+
+          <details class="sec">
+            <summary>Compass and scale bar</summary>
+            <div class="body">
+              <label class="check"><input type="checkbox" id="showCompass"> Show compass (north arrow)</label>
               <div class="subopts">
                 <div class="row"><label class="lbl grow">Position</label>
                   <select id="compassPos" class="grow">
@@ -401,11 +588,11 @@
                 <div class="row"><label class="lbl grow">Size</label>
                   <input type="number" id="compassSize" min="0.5" max="3" step="0.1" value="1" style="width:74px"></div>
               </div>
-              <label class="check"><input type="checkbox" id="showScaleBar"> Scale bar</label>
+              <label class="check"><input type="checkbox" id="showScaleBar"> Show scale bar</label>
               <div class="subopts">
                 <div class="row"><label class="lbl grow">Units</label>
                   <select id="scaleUnits" class="grow">
-                    <option value="km">Kilometres</option>
+                    <option value="km">Kilometers</option>
                     <option value="mi">Miles</option>
                     <option value="both">Both</option>
                   </select></div>
@@ -428,15 +615,10 @@
                   </select>
                   <input type="number" id="scaleFixed" min="0.1" max="100000" step="10" value="100"
                     style="width:90px" aria-label="Fixed length, in the chosen units" disabled></div>
-                <button class="btn sm" id="scaleReset" disabled>Reset position</button>
+                <button class="btn sm" id="scaleReset" disabled>Reset Position</button>
                 <p class="hintline">Drag the bar to place it; double-click it to snap back. On a
                   world map the scale changes with latitude; the bar is accurate where it stands.</p>
               </div>
-              <label class="check"><input type="checkbox" id="showLabels"> Point labels (from a Label column)</label>
-              <div class="row"><label class="lbl">Background</label><input type="color" id="matColor" value="#ffffff"></div>
-              <div class="row"><label class="lbl grow">Border weight</label>
-                <span id="lwVal" class="valbadge">1.0</span></div>
-              <input type="range" id="lineWidth" min="0.25" max="3" step="0.25" value="1">
             </div>
           </details>
 
@@ -468,7 +650,7 @@
                 <input type="number" id="insetLatMin" min="-90" max="90" step="1" value="" style="width:90px"></div>
               <div class="row"><label class="lbl grow" for="insetLatMax">North lat</label>
                 <input type="number" id="insetLatMax" min="-90" max="90" step="1" value="" style="width:90px"></div>
-              <button class="btn sm" id="insetFromView">Use current view</button>
+              <button class="btn sm" id="insetFromView">Use Current View</button>
               <div class="row"><label class="lbl grow">Projection</label>
                 <select id="insetProjection" class="grow">
                   <option value="same">Same as map</option>
@@ -495,11 +677,11 @@
                   <option value="grey">Grey</option>
                   <option value="blue">Blue</option>
                 </select></div>
-              <div class="row"><label class="lbl">Box colour</label><input type="color" id="insetBoxColor" value="#d62728"></div>
-              <button class="btn sm" id="insetReset" disabled>Reset position</button>
+              <div class="row"><label class="lbl grow">Box color</label><input type="color" id="insetBoxColor" value="#d62728"></div>
+              <button class="btn sm" id="insetReset" disabled>Reset Position</button>
               <p class="hintline">A wider area marks the map's view with the box; a smaller one
                 (Custom) is boxed on the map instead. To show a close-up, zoom in on the area,
-                click Use current view, and zoom back out. Drag the inset to place it;
+                click Use Current View, and zoom back out. Drag the inset to place it;
                 double-click it to snap back.</p>
             </div>
           </details>
@@ -513,15 +695,15 @@
               <label class="check"><input type="checkbox" id="legShow" checked> Show legend</label>
               <div class="row"><label class="lbl grow">Position</label>
                 <select id="legPos" class="grow">
-                  <option value="best">Best (covers the fewest points)</option>
+                  <option value="best">Best (automatic)</option>
                   <option value="tr">Top right</option>
-                  <option value="tc">Top centre</option>
+                  <option value="tc">Top center</option>
                   <option value="tl">Top left</option>
-                  <option value="cr">Centre right</option>
-                  <option value="cc">Centre</option>
-                  <option value="cl">Centre left</option>
+                  <option value="cr">Center right</option>
+                  <option value="cc">Center</option>
+                  <option value="cl">Center left</option>
                   <option value="br">Bottom right</option>
-                  <option value="bc">Bottom centre</option>
+                  <option value="bc">Bottom center</option>
                   <option value="bl">Bottom left</option>
                 </select></div>
               <label class="block">Title <span class="muted">(blank = grouping column)</span></label>
@@ -540,7 +722,7 @@
                   <option value="always">Always nest</option>
                   <option value="never">Never nest</option>
                 </select></div>
-              <p class="hintline">Nesting also lets shapes repeat across colour groups,
+              <p class="hintline">Nesting also lets shapes repeat across color groups,
                 so a hierarchy needs fewer of them.</p>
               <div class="row"><label class="lbl grow">Order</label>
                 <select id="legOrder" class="grow">
@@ -552,7 +734,7 @@
                   <option value="manual">Manual</option>
                 </select></div>
               <p class="hintline">Manual order comes from the arrows beside each
-                entry under <b>Style &rarr; Per-entry</b>.</p>
+                entry under <b>Style &rarr; Per-group overrides</b>.</p>
               <label class="check"><input type="checkbox" id="legCounts"> Show point counts</label>
               <div class="row"><label class="lbl grow">Counts look like</label>
                 <select id="legCountFormat" class="grow">
@@ -586,10 +768,11 @@
                   <option value="child">Match first child</option>
                   <option value="none">No swatch</option>
                 </select></div>
-              <div class="row"><label class="lbl grow">Crossed symbol colour</label>
+              <div class="row"><label class="lbl grow">Crossed symbol color</label>
                 <input type="color" id="legSymbolColor" value="#555555"></div>
-              <p class="hintline">The symbol colour is used only when the columns cross,
-                where a shape appears in every colour.</p>
+              <p class="hintline">The symbol color is used only when the columns cross,
+                where a shape appears in every color; the rest only when they nest, such as Genus
+                and Species.</p>
             </div>
           </details>
 
@@ -598,8 +781,6 @@
             <div class="body">
               <div class="row"><label class="lbl grow">Columns</label>
                 <input type="number" id="legCols" min="1" max="6" step="1" value="1" style="width:74px"></div>
-              <p class="hintline">Sizes are points on the printed map; the spacings below are
-                fractions of the font size, as in PyMappr.</p>
               <div class="row"><label class="lbl grow">Column spacing</label>
                 <input type="number" id="legColSpacing" min="0" max="10" step="0.1" value="2" style="width:74px"></div>
               <div class="row"><label class="lbl grow">Marker scale</label>
@@ -612,6 +793,7 @@
                 <input type="number" id="legSwatchGap" min="0" max="4" step="0.1" value="0.8" style="width:74px"></div>
               <div class="row"><label class="lbl grow">Inner padding</label>
                 <input type="number" id="legPad" min="0" max="4" step="0.1" value="0.4" style="width:74px"></div>
+              <p class="hintline">Widths and spacings are fractions of the font size, as in PyMappr.</p>
             </div>
           </details>
 
@@ -648,13 +830,13 @@
                 </select></div>
               <div class="row"><label class="lbl grow">Title align</label>
                 <select id="legTitleAlign" class="grow">
-                  <option value="center">Centre</option>
+                  <option value="center">Center</option>
                   <option value="left">Left</option>
                   <option value="right">Right</option>
                 </select></div>
-              <div class="row"><label class="lbl grow">Label colour</label>
+              <div class="row"><label class="lbl grow">Label color</label>
                 <input type="color" id="legLabelColor" value="#000000"></div>
-              <div class="row"><label class="lbl grow">Title colour</label>
+              <div class="row"><label class="lbl grow">Title color</label>
                 <input type="color" id="legTitleColor" value="#000000"></div>
               <label class="block">Label text</label>
               <div class="btnrow">
@@ -674,15 +856,6 @@
 
         <!-- export tab -->
         <section class="tabpage" data-page="export">
-          <details class="sec" open>
-            <summary>Publication style</summary>
-            <div class="body">
-              <button class="btn full" id="btnPublication">Apply publication style</button>
-              <p class="hintline">Black &amp; white points with black outlines and varied shapes,
-                a plain boxed legend with italic names, and 600 DPI export. Entries restyled under
-                <b>Per-group overrides</b> keep their styling.</p>
-            </div>
-          </details>
           <details class="sec" open>
             <summary>Export image</summary>
             <div class="body">
@@ -712,56 +885,20 @@
                 TIFF and PDF carry the DPI, so they open at their print size.</p>
             </div>
           </details>
-          <details class="sec">
-            <summary>Not included in the web version</summary>
-            <div class="body">
-              <p class="muted">Present in desktop
-                <a href="https://github.com/CalebHendren/PyMappr/releases" target="_blank" rel="noopener">PyMappr</a>,
-                not here: the ~30 Natural Earth vector layers, relief and Blue Marble basemaps,
-                bathymetry, city and feature labels, Excel import, project files, and code export
-                to Python or R. See About for the full list.</p>
-            </div>
-          </details>
         </section>
 
       </div>
+      <div id="sidefoot">
+        <a class="btn full" href="https://github.com/CalebHendren/PyMappr/releases" target="_blank" rel="noopener">Get PyMappr for Desktop</a>
+      </div>
     </aside>
-
-    <div id="stage">
-      <div id="mapwrap">
-        <svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
-        <div class="hint" id="emptyHint">
-          <div class="lead">A blank world, ready for points</div>
-          <div style="margin-top:6px">Add a CSV, paste a table, type coordinates, or load a sample dataset
-            from the <b>Data</b> tab.</div>
-        </div>
-        <div id="stagebar"></div>
-      </div>
-      <!-- the bar under the map: the filter (which values of the selected
-           dataset are drawn) and the zoom buttons, kept off the map so they
-           never cover a corner the legend, compass or scale bar may use -->
-      <div id="mapbar">
-        <div id="filterbar" hidden>
-          <label for="filterCol" class="lbl">Filter by</label>
-          <select id="filterCol"></select>
-          <button class="btn sm" id="filterAll" disabled>All</button>
-          <button class="btn sm" id="filterNone" disabled>None</button>
-          <div id="filterVals" aria-label="Values to show"></div>
-        </div>
-        <div id="zoomctl" role="group" aria-label="Zoom">
-          <button id="zoomIn" title="Zoom in (+)" aria-label="Zoom in">+</button>
-          <button id="zoomOut" title="Zoom out (−)" aria-label="Zoom out">−</button>
-          <button id="zoomReset" title="Whole map (0)" aria-label="Show the whole map">⤢</button>
-        </div>
-      </div>
-    </div>
   </main>
 </div>
 
 <!-- Manual entry modal -->
 <div class="modal-bg" id="manualModal">
   <div class="modal">
-    <h3 id="manualModalTitle">Manual coordinate entry</h3>
+    <h3 id="manualModalTitle">Enter Points</h3>
     <div class="mbody">
       <div class="row"><label class="lbl" style="flex:0 0 96px">Legend name</label>
         <input type="text" id="mLegend" class="grow" placeholder="e.g. My sites"></div>
@@ -773,17 +910,17 @@
       <label class="block">One point per line: <code>38, -100</code>. Add a label with
         <code>38, -100, Site A</code>. Separate with commas, semicolons or tabs;
         decimal degrees or DMS.</label>
-      <textarea id="mText" placeholder="38.9, -77.0, Washington&#10;51.5, -0.12, London&#10;-33.9, 151.2, Sydney"></textarea>
+      <textarea data-first id="mText" placeholder="38.9, -77.0, Washington&#10;51.5, -0.12, London&#10;-33.9, 151.2, Sydney"></textarea>
       <div class="row wrap" style="margin-top:8px">
         <label class="lbl">Shape</label><select id="mMarker" style="flex:0 0 130px"></select>
         <label class="lbl">Size</label><input type="number" id="mSize" value="30" min="6" max="200" step="2" style="width:70px">
-        <label class="lbl">Colour</label><input type="color" id="mColor" value="#d62728">
+        <label class="lbl">Color</label><input type="color" id="mColor" value="#d62728">
       </div>
       <div class="err" id="mErr"></div>
     </div>
     <div class="mfoot">
       <button class="btn" data-close="manualModal">Cancel</button>
-      <button class="btn pri" id="mOk">Add points</button>
+      <button class="btn pri" id="mOk">Add Points</button>
     </div>
   </div>
 </div>
@@ -791,15 +928,15 @@
 <!-- Paste modal -->
 <div class="modal-bg" id="pasteModal">
   <div class="modal">
-    <h3 id="pasteModalTitle">Paste a table</h3>
+    <h3 id="pasteModalTitle">Paste a Table</h3>
     <div class="mbody">
       <label class="block">Paste CSV / TSV text (including the header row).</label>
-      <textarea id="pText" style="min-height:150px" placeholder="Genus,Species,Latitude,Longitude&#10;Ophrys,apifera,46.24,1.49"></textarea>
+      <textarea data-first id="pText" style="min-height:150px" placeholder="Genus,Species,Latitude,Longitude&#10;Ophrys,apifera,46.24,1.49"></textarea>
       <div class="err" id="pErr"></div>
     </div>
     <div class="mfoot">
       <button class="btn" data-close="pasteModal">Cancel</button>
-      <button class="btn pri" id="pOk">Continue →</button>
+      <button class="btn pri" id="pOk">Continue</button>
     </div>
   </div>
 </div>
@@ -807,20 +944,20 @@
 <!-- Column mapping modal -->
 <div class="modal-bg" id="mapModal">
   <div class="modal">
-    <h3 id="mapModalTitle">Map columns</h3>
+    <h3 id="mapModalTitle">Map Columns</h3>
     <div class="mbody">
       <div class="row"><label class="lbl" style="flex:0 0 96px">Dataset name</label>
         <input type="text" id="mapName" class="grow"></div>
       <label class="check"><input type="checkbox" id="mapHeaders" checked> First row contains column headers</label>
       <p class="muted" style="margin:10px 0 6px">Tell MiniMappr which columns hold the coordinates.
-        The rest become attributes you can group, colour, or symbolise by.</p>
+        The rest become attributes you can group, color, or symbolize by.</p>
       <table class="maptbl"><thead><tr><th>Column</th><th>Sample</th><th>Role</th></tr></thead>
         <tbody id="mapRows"></tbody></table>
       <div class="err" id="mapErr"></div>
     </div>
     <div class="mfoot">
       <button class="btn" data-close="mapModal">Cancel</button>
-      <button class="btn pri" id="mapOk">Add dataset</button>
+      <button class="btn pri" id="mapOk">Add Dataset</button>
     </div>
   </div>
 </div>
@@ -828,7 +965,7 @@
 <!-- Combine columns modal -->
 <div class="modal-bg" id="combineModal">
   <div class="modal">
-    <h3>Combine columns</h3>
+    <h3>Combine Columns</h3>
     <div class="mbody">
       <label class="block">Join these columns, in this order:</label>
       <div id="cCols"></div>
@@ -838,7 +975,7 @@
     </div>
     <div class="mfoot">
       <button class="btn" data-close="combineModal">Cancel</button>
-      <button class="btn pri" id="cOk">Add column</button>
+      <button class="btn pri" id="cOk">Add Column</button>
     </div>
   </div>
 </div>
@@ -862,7 +999,7 @@
         <li>Excel (.xlsx) import</li>
         <li>Project files with autosave, and code export to Python (matplotlib) or R (ggplot2)</li>
       </ul>
-      <p class="muted">Built with D3, d3-geo-projection, and topojson-client (all ISC licence), plus a
+      <p class="muted">Built with D3, d3-geo-projection, and topojson-client (all ISC license), plus a
         simplified world outline from
         <a href="https://github.com/topojson/world-atlas" target="_blank" rel="noopener">world-atlas</a>
         (derived from <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a>,
@@ -870,11 +1007,11 @@
       <p>If MiniMappr is useful to you, you can support its development on
         <a href="https://ko-fi.com/calebhendren" target="_blank" rel="noopener">Ko-fi</a>.</p>
     </div>
-    <div class="mfoot"><button class="btn pri" data-close="aboutModal">Close</button></div>
+    <div class="mfoot"><button class="btn pri" data-close="aboutModal">OK</button></div>
   </div>
 </div>
 
-<!-- Notice modal (skipped rows); last, so it opens above any other modal -->
+<!-- Notice modal (skipped rows); late, so it opens above the others -->
 <div class="modal-bg" id="noticeModal">
   <div class="modal">
     <h3 id="noticeTitle">Notice</h3>
@@ -883,6 +1020,18 @@
       <ul id="noticeList" class="notice"></ul>
     </div>
     <div class="mfoot"><button class="btn pri" data-close="noticeModal">OK</button></div>
+  </div>
+</div>
+
+<!-- Alert, for a question or a short message; above every other modal -->
+<div class="modal-bg" id="alertModal">
+  <div class="modal alert">
+    <h3 id="alertTitle"></h3>
+    <div class="mbody"><p id="alertText"></p></div>
+    <div class="mfoot">
+      <button class="btn" id="alertCancel" data-close="alertModal">Cancel</button>
+      <button class="btn pri" id="alertOk">OK</button>
+    </div>
   </div>
 </div>
 <!-- inlined libraries (d3-array, d3-geo, d3-geo-projection, topojson-client) -->
@@ -1271,7 +1420,7 @@ function legendWarning(visible){
       if(!ds.symbolBy || !ds.colorBy) continue;
       if(resolveNesting(ds.rows, ds.colorBy, ds.symbolBy, "auto")) continue;
       return `${ds.name}: “${ds.symbolBy}” does not nest inside “${ds.colorBy}”, so each `
-        + "shape is listed under the first colour it appears in. Set Hierarchy to Auto for "
+        + "shape is listed under the first color it appears in. Set Hierarchy to Auto for "
         + "two independent keys.";
     }
   }
@@ -1870,6 +2019,25 @@ function cachedPath(projKey, name, make){
 const rowsIds=new WeakMap(); let nextRowsId=1;
 function rowsId(rows){ let id=rowsIds.get(rows); if(!id) rowsIds.set(rows, id=nextRowsId++); return id; }
 
+// What a zoomed map showed when it was last moved: the middle of the frame in
+// the projection's own plane, the scale and the frame's size. A window or an
+// inspector that changes the frame refits from this rather than from the last
+// size, so going back and forth ends where it began.
+let viewKept=null;
+const viewSig=()=>[view.k, view.x, view.y].join();
+function keepView(proj, [[x0,y0],[x1,y1]]){
+  if(!isZoomed() || x1<=x0 || y1<=y0){ viewKept=null; return; }
+  const [tx,ty]=proj.translate(), s=proj.scale();
+  viewKept={sig:viewSig(), qx:((x0+x1)/2-tx)/s, qy:((y0+y1)/2-ty)/s, s, w:x1-x0, h:y1-y0};
+}
+function refitView(W, H, [[x0,y0],[x1,y1]]){
+  const kept=viewKept;
+  view={k:1,x:0,y:0};
+  const whole=buildProjection(W,H), [tx,ty]=whole.translate();
+  const k=clamp(kept.s*Math.min((x1-x0)/kept.w, (y1-y0)/kept.h)/whole.scale(), 1, 12), s=whole.scale()*k;
+  view={k, x:(x0+x1)/2-s*kept.qx-tx*k, y:(y0+y1)/2-s*kept.qy-ty*k};
+}
+
 function renderNow(){
   const wrap=$("#mapwrap");
   const W=wrap.clientWidth, H=wrap.clientHeight;
@@ -1883,8 +2051,12 @@ function renderNow(){
   svg.setAttribute("width",W); svg.setAttribute("height",H);
 
   const rect = drawRect(W,H);
+  const moved = !viewKept || viewKept.sig!==viewSig();
+  const resized = String(rect)!==String(frameRect) && rect[1][0]>rect[0][0] && rect[1][1]>rect[0][1];
+  if(!moved && resized) refitView(W, H, rect);
   frameRect = rect;
   const proj = buildProjection(W,H);
+  if(moved) keepView(proj, rect); else viewKept.sig=viewSig();
   currentProjection = proj;
   const path = d3.geoPath(proj);
   const [[rx0,ry0],[rx1,ry1]] = rect;
@@ -2052,7 +2224,7 @@ function renderNow(){
   if(opts.scaleBar) drawScaleBar(overlay, proj, rect, [legendBox, insetBox]);
   // A bar that silently fails to appear is worse than one that says why.
   if(scaleBarNote) stageNotes.push(scaleBarNote);
-  syncControlStates();
+  syncControlStates(resolved);
 
   updateSwatches(resolved);
   $("#emptyHint").style.display = visible.some(d=>d.rows.length) ? "none":"block";
@@ -2192,7 +2364,7 @@ function legendItems(entries, attrLegends){
       const rows=values.map(v=>({label:lab(v,countKey("c",v),ov(rowKey("color",v))), colorOnly:true,
         style:applyOverride({color:res.colorMap.get(v),marker:"Circle",size:ds.base.size},
                             ov(rowKey("color",v)))}));
-      if(rows.length) sections.push({title:sectionTitle(prefix,res.colorKey||"Colour"), rows});
+      if(rows.length) sections.push({title:sectionTitle(prefix,res.colorKey||"Color"), rows});
     }
     if(res.symbolMap.size){
       const values=ordered([...res.symbolMap.keys()].filter(v=>isShown(shownSymbols,v)),
@@ -2486,12 +2658,13 @@ function updateStagebar(){
   const shown=datasets.filter(d=>d.visible).length;
   setStagebar(n ? `${n} point${n!==1?"s":""} · ${shown} dataset${shown!==1?"s":""} · ${opts.projection}` : opts.projection);
 }
-// The status line: one line of state, then any warnings from the render.
+// The status line, and over the map any warnings from the render. Those can be
+// long; in the status bar they would be cut off, or change the map's height.
 function setStagebar(text){
-  const bar=$("#stagebar"); bar.textContent=text;
-  for(const note of stageNotes){
-    const d=document.createElement("div"); d.className="note"; d.textContent=note; bar.appendChild(d);
-  }
+  $("#stagebar").textContent=text;
+  const box=$("#stagenotes"); box.hidden=!stageNotes.length;
+  box.replaceChildren(...stageNotes.map(note=>{
+    const d=document.createElement("div"); d.textContent=note; return d; }));
 }
 
 /* compass and scale bar (ported from decorations.py and renderer/overlays.py) */
@@ -3335,7 +3508,7 @@ function selectedDataset(){ return datasets.find(d=>d.id===selId)||null; }
 // so the rows have to be reachable without a mouse. Re-rendering replaces the
 // row that had focus, hence the opt-in restore.
 function selectDataset(id, restoreFocus){
-  selId=id; syncStylePanel(); renderDatasetList();
+  selId=id; syncStylePanel(); renderDatasetList(); render();
   if(restoreFocus){ const r=$("#dslist .ds.sel"); if(r) r.focus(); }
 }
 function renderDatasetList(){
@@ -3529,14 +3702,11 @@ function renderGroupOverrides(ds){
   const pickers=[];
   rows.forEach((r,index)=>{
     const o=ds.overrides[r.key]||{};
-    const row=document.createElement("div"); row.className="row wrap";
-    row.style.margin="6px 0";
-    if(r.depth) row.style.paddingLeft="14px";
+    const entry=document.createElement("div"); entry.className="entry"+(r.depth?" child":"");
 
     // Untick to leave the row out of the legend; its points stay on the map.
     const show=document.createElement("input"); show.type="checkbox";
     show.checked=!o.hidden; show.title="Show this row in the legend";
-    show.style.cssText="flex:0 0 auto";
     show.addEventListener("change",()=>{ setOverride(ds,r.key,{hidden:!show.checked}); render(); });
 
     const c=document.createElement("input"); c.type="color"; c.value=o.color||r.style.color;
@@ -3549,7 +3719,7 @@ function renderGroupOverrides(ds){
       render();
     });
 
-    const m=document.createElement("select"); m.style.flex="1 1 auto";
+    const m=document.createElement("select"); m.className="grow";
     fillSelect(m, MARKERS, o.marker||r.style.marker);
     m.addEventListener("change",()=>{ setOverride(ds,r.key,{marker:m.value}); render(); });
 
@@ -3561,20 +3731,21 @@ function renderGroupOverrides(ds){
     const name=document.createElement("input"); name.type="text";
     name.placeholder=r.value||"(blank)"; name.value=o.label||"";
     name.title="Legend label (blank = the value from the data)";
-    name.style.cssText="flex:1 1 100%;font-size:12px";
+    name.className="grow";
     name.addEventListener("input",()=>{ setOverride(ds,r.key,{label:name.value.trim()}); render(); });
 
-    const up=document.createElement("button"); up.textContent="↑"; up.title="Move up";
-    up.style.cssText="flex:0 0 auto;padding:2px 6px";
+    const up=document.createElement("button"); up.textContent="↑"; up.title="Move up in the legend";
+    up.className="btn arrow";
     up.addEventListener("click",()=>moveRow(ds,rows,index,-1));
-    const down=document.createElement("button"); down.textContent="↓"; down.title="Move down";
-    down.style.cssText="flex:0 0 auto;padding:2px 6px";
+    const down=document.createElement("button"); down.textContent="↓"; down.title="Move down in the legend";
+    down.className="btn arrow";
     down.addEventListener("click",()=>moveRow(ds,rows,index,1));
 
-    row.appendChild(show); row.appendChild(c); row.appendChild(m);
-    row.appendChild(sz); row.appendChild(up); row.appendChild(down);
-    row.appendChild(name);
-    box.appendChild(row);
+    for(const parts of [[show, name, up, down], [c, m, sz]]){
+      const row=document.createElement("div"); row.className="row"; row.append(...parts);
+      entry.appendChild(row);
+    }
+    box.appendChild(entry);
   });
 }
 
@@ -3612,17 +3783,75 @@ function setOverride(ds,key,patch){
 }
 
 /* events */
-function openModal(id){ $("#"+id).classList.add("on"); }
-function closeModal(id){ $("#"+id).classList.remove("on"); }
+// A dialog takes the focus when it opens and hands it back when it closes.
+// [data-first] marks a field to type in at once; not on a touch screen, where
+// that would bring up the keyboard over the dialog.
+const focusBefore={};
+function openModal(id){
+  const bg=$("#"+id); focusBefore[id]=document.activeElement; bg.classList.add("on");
+  const field=matchMedia("(pointer:fine)").matches && bg.querySelector("[data-first]");
+  syncInert();
+  (field||bg.querySelector(".modal")).focus();
+}
+function closeModal(id){
+  $("#"+id).classList.remove("on"); syncInert();
+  const back=focusBefore[id]; delete focusBefore[id];
+  // Another dialog over this one keeps the focus, and hands it back instead.
+  const above=$$(".modal-bg.on").pop();
+  if(above) focusBefore[above.id]=back;
+  else if(back && back.isConnected) back.focus();
+}
+// Only the topmost dialog can be reached, by Tab as by the pointer.
+function syncInert(){
+  const open=$$(".modal-bg.on");
+  $("#app").inert=open.length>0;
+  open.forEach((bg,i)=>{ bg.inert=i<open.length-1; });
+}
+for(const m of $$(".modal")){
+  const h=m.querySelector("h3"); if(!h.id) h.id=m.parentNode.id+"Title";
+  m.tabIndex=-1; m.setAttribute("role","dialog"); m.setAttribute("aria-modal","true");
+  m.setAttribute("aria-labelledby",h.id);
+}
+// A short message, or with `action` (the button's name) a question: `run` is
+// called only when that button is pressed.
+let alertRun=null;
+function showAlert(title, text, action, run){
+  $("#alertTitle").textContent=title; $("#alertText").textContent=text;
+  $("#alertOk").textContent=action||"OK"; $("#alertCancel").style.display=action?"":"none";
+  // What a question asks about cannot be undone, so it is not the blue button.
+  $("#alertOk").className="btn "+(action?"danger":"pri"); alertRun=run||null;
+  openModal("alertModal"); $(action?"#alertCancel":"#alertOk").focus();
+}
+$("#alertOk").addEventListener("click",()=>{ const run=alertRun; alertRun=null; closeModal("alertModal"); if(run) run(); });
 $$("[data-close]").forEach(b=>b.addEventListener("click",()=>closeModal(b.dataset.close)));
-$$(".modal-bg").forEach(bg=>bg.addEventListener("mousedown",e=>{ if(e.target===bg) bg.classList.remove("on"); }));
+$$(".modal-bg").forEach(bg=>bg.addEventListener("mousedown",e=>{ if(e.target!==bg) return;
+  e.preventDefault();          // or the press itself would take the focus closeModal hands back
+  closeModal(bg.id); }));
 // Cancelling an edit dialog drops the "editing this dataset" intent so the
 // next add starts clean.
 ["#pasteModal","#mapModal"].forEach(sel=>$(sel).addEventListener("mousedown",e=>{
   if(e.target.matches(".modal-bg")){ pasteEditingId=null; mapEditingId=null; }}));
 $$('[data-close="pasteModal"],[data-close="mapModal"]').forEach(b=>
   b.addEventListener("click",()=>{ pasteEditingId=null; mapEditingId=null; }));
-$("#aboutBtn").addEventListener("click",e=>{ e.preventDefault(); openModal("aboutModal"); });
+$("#aboutBtn").addEventListener("click",()=>openModal("aboutModal"));
+
+// toolbar: most items press the inspector's own button for the same thing
+$$("[data-press]").forEach(b=>b.addEventListener("click",()=>$("#"+b.dataset.press).click()));
+$("#toolExport").addEventListener("click",()=>{ showInspector(true); $('#tabs [data-tab="export"]').click(); });
+$("#toolInspector").addEventListener("click",()=>{ showInspector($("#side").hidden); scheduleSave(); });
+function showInspector(open){
+  $("#side").hidden=!open;
+  $("#toolInspector").classList.toggle("on",open); $("#toolInspector").setAttribute("aria-pressed",open);
+}
+function showMore(open){ $("#moreMenu").hidden=!open; $("#moreBtn").setAttribute("aria-expanded",open);
+  $("#moreBtn").classList.toggle("on",open); }
+$("#moreBtn").addEventListener("click",()=>showMore($("#moreMenu").hidden));
+// Capture, so the menu closes before the item's own click moves the focus.
+$("#moreMenu").addEventListener("click",e=>{ if(e.target.closest(".item")){ $("#moreBtn").focus(); showMore(false); } },true);
+// Capture, since the legend, inset and scale bar keep their presses to themselves.
+document.addEventListener("pointerdown",e=>{ if(!e.target.closest("#moreMenu,#moreBtn")) showMore(false); },true);
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape" && !$("#moreMenu").hidden){ showMore(false); $("#moreBtn").focus(); } });
 // Modals were mouse-only: backdrop click or the Close button. Escape closes the
 // last-opened one, matching what the backdrop click already does.
 document.addEventListener("keydown",e=>{
@@ -3630,7 +3859,7 @@ document.addEventListener("keydown",e=>{
   const open=$$(".modal-bg.on");
   if(!open.length) return;
   const top=open[open.length-1];
-  top.classList.remove("on");
+  closeModal(top.id);
   // The notice can sit over the mapping dialog; closing it keeps the edit.
   if(top.id==="pasteModal" || top.id==="mapModal"){ pasteEditingId=null; mapEditingId=null; }
 });
@@ -3647,12 +3876,12 @@ $("#fileInput").addEventListener("change",e=>{
   const f=e.target.files[0]; if(!f) return;
   f.arrayBuffer().then(
     data=>startMapping(decodeText(data), f.name.replace(/\.[^.]+$/,"")),
-    ()=>alert("That file could not be read."));
+    ()=>showAlert("File not read", "The browser could not read that file."));
   e.target.value="";
 });
 $("#btnPaste").addEventListener("click",()=>{ pasteEditingId=null;
   $("#pText").value=""; $("#pErr").textContent="";
-  $("#pasteModalTitle").textContent="Paste a table"; $("#pOk").textContent="Continue →";
+  $("#pasteModalTitle").textContent="Paste a Table"; $("#pOk").textContent="Continue";
   openModal("pasteModal"); });
 $("#pOk").addEventListener("click",()=>{
   // Kept as pasted: a table whose first header is blank starts with a tab,
@@ -3673,12 +3902,14 @@ $$("[data-sample]").forEach(b=>b.addEventListener("click",()=>{
 }));
 // Removing data cannot be undone, so both ask first, as PyMappr does.
 $("#btnClear").addEventListener("click",()=>{
-  if(datasets.length && !confirm(`Remove all ${datasets.length} dataset${datasets.length!==1?"s":""}?`)) return;
-  datasets=[]; selId=null; renderDatasetList(); syncStylePanel(); render(); });
+  if(!datasets.length) return;
+  showAlert(datasets.length>1 ? `Remove all ${datasets.length} datasets?` : `Remove “${datasets[0].name}”?`,
+    "This can’t be undone.", "Remove", ()=>{
+      datasets=[]; selId=null; renderDatasetList(); syncStylePanel(); render(); }); });
 $("#btnRemove").addEventListener("click",()=>{ const ds=selectedDataset(); if(!ds) return;
-  if(!confirm(`Remove the dataset “${ds.name}”?`)) return;
-  datasets=datasets.filter(d=>d.id!==ds.id); selId=datasets[0]?datasets[0].id:null;
-  renderDatasetList(); syncStylePanel(); render(); });
+  showAlert(`Remove “${ds.name}”?`, "This can’t be undone.", "Remove", ()=>{
+    datasets=datasets.filter(d=>d.id!==ds.id); selId=datasets[0]?datasets[0].id:null;
+    renderDatasetList(); syncStylePanel(); render(); }); });
 
 // combine columns
 function combineChoice(){
@@ -3734,7 +3965,7 @@ function startMapping(text, name, editId){
   const old = editId!=null ? datasets.find(d=>d.id===editId) : null;
   const headed = old && text.startsWith(parsedToCsv({columns:datasetToParsed(old).columns, rows:[]})+"\n");
   const parsed=parseDelimited(text, headed ? true : undefined);
-  if(!parsed.columns.length){ alert("No rows found in that file."); return; }
+  if(!parsed.columns.length){ showAlert("No rows found", "That file has no table MiniMappr can read."); return; }
   pendingText=text;
   mapEditingId = editId!=null ? editId : null;
   const editing = mapEditingId!=null;
@@ -3742,8 +3973,8 @@ function startMapping(text, name, editId){
   $("#mapHeaders").checked=parsed.headers;
   fillMappingRows(parsed);
   $("#mapErr").textContent="";
-  $("#mapModalTitle").textContent = editing ? "Edit dataset" : "Map columns";
-  $("#mapOk").textContent = editing ? "Save changes" : "Add dataset";
+  $("#mapModalTitle").textContent = editing ? "Edit Dataset" : "Map Columns";
+  $("#mapOk").textContent = editing ? "Save Changes" : "Add Dataset";
   openModal("mapModal");
 }
 // Whether the first row names the columns is guessed on import; ticking the
@@ -3831,7 +4062,7 @@ function flashStage(msg){
 $("#btnManual").addEventListener("click",()=>{ editingId=null; fillSelect($("#mMarker"),MARKERS,"Circle");
   $("#mLegend").value=""; $("#mText").value=""; $("#mSize").value=30; $("#mColor").value="#d62728";
   $("#mOrder").value="latlon"; $("#mErr").textContent="";
-  $("#manualModalTitle").textContent="Manual coordinate entry"; $("#mOk").textContent="Add points";
+  $("#manualModalTitle").textContent="Enter Points"; $("#mOk").textContent="Add Points";
   openModal("manualModal"); });
 $("#mOk").addEventListener("click",()=>{
   const legend=$("#mLegend").value.trim();
@@ -3905,7 +4136,10 @@ function parseManualLines(text, order, legend){
 $("#btnPlace").addEventListener("click",()=>{
   placeMode=!placeMode;
   if(placeMode) placeDsId=null;   // re-resolve target on the next click
-  $("#btnPlace").classList.toggle("on", placeMode);
+  for(const b of [$("#btnPlace"), $("#toolPlace")]) b.classList.toggle("on", placeMode);
+  $("#toolPlace").setAttribute("aria-pressed", placeMode);
+  $("#stage").classList.toggle("placing", placeMode);
+  if(placeMode) flashStage("Click the map to add points. Click Place Points again to stop.");
   $("#placeHint").style.display = placeMode ? "block":"none";
   svg.style.cursor = placeMode ? "crosshair" : "";
 });
@@ -3916,13 +4150,13 @@ $("#btnEdit").addEventListener("click",()=>{
     fillSelect($("#mMarker"),MARKERS, ds.base.marker);
     $("#mLegend").value=ds.name; $("#mText").value=m.text||""; $("#mOrder").value=m.order||"latlon";
     $("#mSize").value=ds.base.size; $("#mColor").value=ds.base.color; $("#mErr").textContent="";
-    $("#manualModalTitle").textContent="Edit points"; $("#mOk").textContent="Save changes";
+    $("#manualModalTitle").textContent="Edit Points"; $("#mOk").textContent="Save Changes";
     editingId=ds.id; openModal("manualModal");
   } else {
     // Imported data: reopen its table as editable CSV, then remap the columns.
     pasteEditingId=ds.id;
     $("#pText").value=parsedToCsv(datasetToParsed(ds)); $("#pErr").textContent="";
-    $("#pasteModalTitle").textContent="Edit dataset"; $("#pOk").textContent="Continue →";
+    $("#pasteModalTitle").textContent="Edit Dataset"; $("#pOk").textContent="Continue";
     openModal("pasteModal");
   }
 });
@@ -3990,12 +4224,14 @@ $("#btnPublication").addEventListener("click",()=>{
   opts.exportDpi=PUBLICATION_DPI;
   [opts.exportWidth, opts.exportUnit]=PUBLICATION_WIDTH;
   syncMapControls(); syncStylePanel(); render();
-  flashStage(`Applied the publication style. Export below at ${PUBLICATION_WIDTH.join(" ")} wide and ${PUBLICATION_DPI} DPI.`);
+  flashStage(`Applied the publication style. Export at ${PUBLICATION_WIDTH.join(" ")} wide and ${PUBLICATION_DPI} DPI.`);
 });
 $("#baseMarker").addEventListener("change",e=>{ const ds=selectedDataset(); ds.base.marker=e.target.value; refreshRows(); render(); });
 $("#baseColor").addEventListener("input",e=>{ const ds=selectedDataset(); ds.base.color=e.target.value; render(); });
 $("#sizeRange").addEventListener("input",e=>{ const ds=selectedDataset(); ds.base.size=+e.target.value;
   $("#sizeVal").textContent=e.target.value; render(); });
+// The rows show the size too; rebuilding a long list at each step would make the drag stutter.
+$("#sizeRange").addEventListener("change",()=>renderGroupOverrides(selectedDataset()));
 $("#opacityRange").addEventListener("input",e=>{ const ds=selectedDataset(); ds.opacity=+e.target.value;
   $("#opacityVal").textContent=(+e.target.value).toFixed(2); render(); });
 // The rows show the base colour and size too; once per change, not per step.
@@ -4077,6 +4313,7 @@ for(const [id,kind,fallback] of [...LEGEND_CONTROLS, ...MAP_CONTROLS]){
     } else opts[id]=e.target.value;
     // Choosing a preset position discards any manual (dragged) placement.
     if(id==="legPos") legendDrag=null;
+    if((id==="legHierarchy" || id==="legSymbolColor") && selectedDataset()) renderGroupOverrides(selectedDataset());
     if(id==="scalePos") opts.scaleAnchor=null;
     if(id==="insetPos") opts.insetAnchor=null;
     // Switching units keeps the print size, not the number.
@@ -4103,18 +4340,73 @@ $("#insetFromView").addEventListener("click",()=>{
   render();
   flashStage("The inset now shows this view. Zoom out to see it as a close-up.");
 });
-// Controls that only apply in some states are greyed out in the others.
-function syncControlStates(){
-  $("#scaleFixed").disabled = opts.scaleLengthMode!=="fixed";
-  $("#scaleReset").disabled = !opts.scaleAnchor;
-  $("#insetZoomOut").disabled = opts.insetRegion!=="around";
-  for(const id of INSET_EXTENT_IDS) $("#"+id).disabled = opts.insetRegion!=="custom";
-  $("#insetReset").disabled = !opts.insetAnchor;
-  $("#exportDpi").disabled = opts.exportFormat==="svg";
+// Controls that would do nothing as things stand are greyed out. `resolved`
+// is the render's list of drawn datasets, each with its resolved groups.
+function syncControlStates(resolved){
+  const enable=(on,...ids)=>{ for(const id of ids) $("#"+id).disabled=!on; };
+  const ds=selectedDataset();
+  if(ds){
+    const drawn=resolved.find(r=>r.ds===ds), res=drawn ? drawn.res : resolveGroups(ds);
+    const single=!ds.symbolBy && !ds.colorBy && res.groups.length<=1;
+    enable(!ds.symbolBy, "groupBy");
+    // Left over from a grouping since removed, it still colors the points, so it can be cleared.
+    enable(!!(ds.groupBy || ds.symbolBy || ds.colorBy), "colorBy");
+    enable(!ds.symbolBy && !ds.colorBy && !single, "varySymbols");
+    enable(single || (!ds.symbolBy && !ds.colorBy && !ds.varySymbols), "baseMarker");
+    enable(single, "baseColor");
+    enable(Object.keys(ds.overrides).length>0, "resetStyles");
+  }
+  enable(datasets.length>0, "btnClear");
+  enable(opts.pointEdgeWidth>0, "pointEdgeColor");
+  enable(view.k<12, "zoomIn"); enable(view.k>1, "zoomOut", "zoomReset");
+
+  const pd=currentProjDef();
+  enable(!pd.globe, "extent");                    // the globe always shows a whole side
+  enable(!pd.lambert || pd.azimuthal, "centerLat");   // a cone is turned by longitude alone
+  enable(opts.showLand, "landColor");
+  enable(opts.showBorders || opts.showCoast, "lineWidth");
+  enable(opts.graticule>0 && opts.projection==="Equirectangular", "gridHideLabels");
+  enable(datasets.some(d=>d.rows.some(r=>r.label)), "showLabels");
+  enable(opts.compass, "compassPos", "compassStyle", "compassSize");
+  enable(opts.scaleBar, "scaleUnits", "scalePos", "scaleStyle", "scaleLengthMode");
+  enable(opts.scaleBar && opts.scaleLengthMode==="fixed", "scaleFixed");
+  enable(opts.scaleBar && !!opts.scaleAnchor, "scaleReset");
+
+  // A globe is drawn whole, so it takes no area. Use Current View switches the
+  // inset on by itself. Country uses the area around the map out at sea.
+  const area=opts.insetProjection!=="Globe", region=opts.insetRegion;
+  enable(area, "insetFromView");
+  enable(opts.insetShow && area, "insetRegion");
+  enable(opts.insetShow, "insetProjection", "insetPos", "insetSize", "insetCountries",
+    "insetLand", "insetPoints", "insetBox", "insetOcean");
+  enable(opts.insetShow && area && (region==="around" || region==="country"), "insetZoomOut");
+  enable(opts.insetShow && area && region==="custom", ...INSET_EXTENT_IDS);
+  enable(opts.insetShow && opts.insetBox, "insetBoxColor");
+  enable(opts.insetShow && !!opts.insetAnchor, "insetReset");
+
+  const leg=opts.legShow, attr=resolved.filter(r=>r.res.mode==="attr");
+  const nested=attr.some(r=>r.res.nested);
+  for(const [id] of LEGEND_CONTROLS) if(id!=="legShow") enable(leg, id);
+  // Nesting also decides the shapes on the map, with or without a legend.
+  enable(attr.some(r=>r.ds.colorBy), "legHierarchy");
+  enable(leg && opts.legCounts, "legCountFormat");
+  enable(leg && nested && opts.legSectionTitles, "legTitleSeparator");
+  enable(leg && opts.legSectionTitles && resolved.length>1, "legDatasetPrefix");
+  enable(leg && nested, "legEmptyGroups", "legIndent", "legBoldGroups", "legGroupSpacer", "legGroupSwatch");
+  enable(leg && attr.some(r=>!r.res.nested), "legSymbolColor");
+  enable(leg && opts.legCols>1, "legColSpacing");
+  enable(leg && opts.legFrame, "legFrameColor", "legFrameAlpha", "legFrameEdge", "legFrameWidth");
+  enable(leg && (opts.legFrame || opts.legShadow), "legRadius");
+
+  enable(opts.exportFormat!=="svg", "exportDpi");
   updateExportReadout();
+  paintSliders();
 }
-
-
+// The blue part of each slider's track, which WebKit cannot draw by itself.
+function paintSliders(){
+  for(const r of $$("input[type=range]"))
+    r.style.setProperty("--fill", (r.value-r.min)/(r.max-r.min)*100+"%");
+}
 /* export (ported from export/image.py) */
 // The image is the map frame and what is drawn around it - title, legend,
 // scale bar, grid labels - cropped out of the window, so a portrait map
@@ -4486,7 +4778,7 @@ function storedDataset(ds){
 function saveState(){
   try{
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      theme:$("#themeSelect").value, sizes:"pt", datasets:datasets.map(storedDataset), selId, nextId, opts, view, viewFit, legendDrag
+      theme:$("#themeSelect").value, inspector:!$("#side").hidden, sizes:"pt", datasets:datasets.map(storedDataset), selId, nextId, opts, view, viewFit, legendDrag
     }));
   }catch(e){
     // Private mode or over quota: keep working, but say once that a reload
@@ -4498,11 +4790,12 @@ function saveState(){
 // Keep only the theme, then reload: every default lives in code, so a reload
 // is a true first visit with no list of settings to keep in sync here.
 $("#resetAll").addEventListener("click",()=>{
-  if(!confirm("Reset MiniMappr? This removes every dataset and puts all settings back to their defaults.")) return;
-  clearTimeout(saveTimer);
-  try{ localStorage.setItem(STORE_KEY, JSON.stringify({theme:$("#themeSelect").value})); }
-  catch(e){ try{ localStorage.removeItem(STORE_KEY); }catch(e2){} }
-  location.reload();
+  showAlert("Reset MiniMappr?", "This removes every dataset and puts all settings back to their defaults.", "Reset", ()=>{
+    clearTimeout(saveTimer);
+    try{ localStorage.setItem(STORE_KEY, JSON.stringify({theme:$("#themeSelect").value})); }
+    catch(e){ try{ localStorage.removeItem(STORE_KEY); }catch(e2){} }
+    location.reload();
+  });
 });
 // Fill in whatever an older or partial save lacks, so restoring never hands
 // the renderer a dataset it cannot draw. Returns null for one past saving.
@@ -4538,6 +4831,7 @@ function loadState(){
   let d; try{ d=JSON.parse(localStorage.getItem(STORE_KEY)); }catch(e){ return false; }
   if(!d || typeof d!=="object") return false;
   if(d.theme) $("#themeSelect").value=d.theme;
+  showInspector(d.inspector!==false);
   if(Array.isArray(d.datasets)) datasets=d.datasets.map(normalizeDataset).filter(Boolean);
   if(typeof d.nextId==="number") nextId=d.nextId;
   for(const ds of datasets){ if(ds.id==null) ds.id=nextId++; nextId=Math.max(nextId, ds.id+1); }

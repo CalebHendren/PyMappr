@@ -145,7 +145,7 @@ function selectedDataset(){ return datasets.find(d=>d.id===selId)||null; }
 // so the rows have to be reachable without a mouse. Re-rendering replaces the
 // row that had focus, hence the opt-in restore.
 function selectDataset(id, restoreFocus){
-  selId=id; syncStylePanel(); renderDatasetList();
+  selId=id; syncStylePanel(); renderDatasetList(); render();
   if(restoreFocus){ const r=$("#dslist .ds.sel"); if(r) r.focus(); }
 }
 function renderDatasetList(){
@@ -339,14 +339,11 @@ function renderGroupOverrides(ds){
   const pickers=[];
   rows.forEach((r,index)=>{
     const o=ds.overrides[r.key]||{};
-    const row=document.createElement("div"); row.className="row wrap";
-    row.style.margin="6px 0";
-    if(r.depth) row.style.paddingLeft="14px";
+    const entry=document.createElement("div"); entry.className="entry"+(r.depth?" child":"");
 
     // Untick to leave the row out of the legend; its points stay on the map.
     const show=document.createElement("input"); show.type="checkbox";
     show.checked=!o.hidden; show.title="Show this row in the legend";
-    show.style.cssText="flex:0 0 auto";
     show.addEventListener("change",()=>{ setOverride(ds,r.key,{hidden:!show.checked}); render(); });
 
     const c=document.createElement("input"); c.type="color"; c.value=o.color||r.style.color;
@@ -359,7 +356,7 @@ function renderGroupOverrides(ds){
       render();
     });
 
-    const m=document.createElement("select"); m.style.flex="1 1 auto";
+    const m=document.createElement("select"); m.className="grow";
     fillSelect(m, MARKERS, o.marker||r.style.marker);
     m.addEventListener("change",()=>{ setOverride(ds,r.key,{marker:m.value}); render(); });
 
@@ -371,20 +368,21 @@ function renderGroupOverrides(ds){
     const name=document.createElement("input"); name.type="text";
     name.placeholder=r.value||"(blank)"; name.value=o.label||"";
     name.title="Legend label (blank = the value from the data)";
-    name.style.cssText="flex:1 1 100%;font-size:12px";
+    name.className="grow";
     name.addEventListener("input",()=>{ setOverride(ds,r.key,{label:name.value.trim()}); render(); });
 
-    const up=document.createElement("button"); up.textContent="↑"; up.title="Move up";
-    up.style.cssText="flex:0 0 auto;padding:2px 6px";
+    const up=document.createElement("button"); up.textContent="↑"; up.title="Move up in the legend";
+    up.className="btn arrow";
     up.addEventListener("click",()=>moveRow(ds,rows,index,-1));
-    const down=document.createElement("button"); down.textContent="↓"; down.title="Move down";
-    down.style.cssText="flex:0 0 auto;padding:2px 6px";
+    const down=document.createElement("button"); down.textContent="↓"; down.title="Move down in the legend";
+    down.className="btn arrow";
     down.addEventListener("click",()=>moveRow(ds,rows,index,1));
 
-    row.appendChild(show); row.appendChild(c); row.appendChild(m);
-    row.appendChild(sz); row.appendChild(up); row.appendChild(down);
-    row.appendChild(name);
-    box.appendChild(row);
+    for(const parts of [[show, name, up, down], [c, m, sz]]){
+      const row=document.createElement("div"); row.className="row"; row.append(...parts);
+      entry.appendChild(row);
+    }
+    box.appendChild(entry);
   });
 }
 
