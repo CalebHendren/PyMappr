@@ -165,7 +165,8 @@ class LegendEditorDialog(Dialog):
         """The color chosen for the heading a row stands under."""
         if not self.rows[index][3]:
             return None
-        for key, _value, _style, depth in reversed(self.rows[:index]):
+        for above in range(index - 1, -1, -1):
+            key, _value, _style, depth = self.rows[above]
             if not depth:
                 return self.overrides.get(key, {}).get("color")
         return None

@@ -114,7 +114,7 @@ def _pixels(draw, view) -> np.ndarray:
 STYLE = {"facecolor": "#aaccee", "edgecolor": "#123456", "linewidth": 3.0}
 
 
-# Before 1.1, geopandas drew a hole wound like its outline filled in.
+# Before 1.1, geopandas did not normalize the shapes it draws.
 @pytest.mark.skipif(gpd.__version__.startswith("1.0"),
                     reason="geopandas 1.0 draws some shapes differently")
 @pytest.mark.parametrize("view", [(-50, 50, -50, 50), (-3, 7, -3, 7),
