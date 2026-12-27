@@ -82,6 +82,18 @@ def set_kofi_dismissed(dismissed: bool = True) -> None:
     save_settings(settings)
 
 
+def inspector_side() -> str:
+    """The side of the map the inspector is on: right until left is picked."""
+    return "left" if load_settings().get("inspector_side") == "left" \
+        else "right"
+
+
+def set_inspector_side(side: str) -> None:
+    settings = load_settings()
+    settings["inspector_side"] = side
+    save_settings(settings)
+
+
 def _default_projects_dir() -> Path:
     documents = Path.home() / "Documents"
     base = documents if documents.is_dir() else Path.home()

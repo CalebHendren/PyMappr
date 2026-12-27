@@ -108,6 +108,9 @@ PyMappr follows your system's appearance. **View > Appearance** holds it to
 light or dark instead. The map itself looks the same in both, and so does
 every file you save.
 
+The settings panel sits at the right of the map. **View > Inspector Side**
+moves it to the left.
+
 ![The main window in the dark appearance](docs/images/app_dark.png)
 
 ## Publication-ready figures

@@ -98,6 +98,11 @@ class Toolbar(ttk.Frame):
             made.append(item)
         return made
 
+    def set_inspector_side(self, side: str) -> None:
+        """Draw the inspector's icon with its panel on that side."""
+        self.inspector_item.set_icon(
+            "inspector-left" if side == "left" else "inspector")
+
     def refresh(self) -> None:
         """Match the items to the navigation's state."""
         mode = self.navigation.mode.name
