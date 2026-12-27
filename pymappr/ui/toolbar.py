@@ -27,6 +27,12 @@ class MapNavigation(NavigationToolbar2Tk):
     def __init__(self, canvas, window):
         super().__init__(canvas, window, pack_toolbar=False)
 
+    def set_message(self, s: str) -> None:
+        # Over a raster basemap matplotlib adds a line with the pixel's
+        # colour. A second line makes the status bar taller and the map
+        # shorter, so the map jumped as the pointer came and went.
+        super().set_message(s.partition("\n")[0])
+
     def _changed(self) -> None:
         if self.on_change is not None:
             self.on_change()

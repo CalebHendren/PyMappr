@@ -352,6 +352,10 @@ class ThemeBuilder:
             0, 0, side, side, px(10), p.card, p.card_border, max(px(1), 1)))
         self.style.element_create("Labelframe.border", "image", card,
                                   border=px(12), sticky="nsew")
+        self.style.configure("Horizontal.TProgressbar", background=p.accent,
+                             troughcolor=p.track, thickness=px(6),
+                             borderwidth=0)
+
         self.style.layout("TLabelframe", [
             ("Labelframe.border", {"sticky": "nsew"})])
         self.style.configure("TLabelframe", background=p.window,

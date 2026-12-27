@@ -7,6 +7,7 @@ import urllib.request
 from pathlib import Path
 
 from pymappr import __version__
+from pymappr.geo.downloads import ssl_context
 
 GITHUB_REPO = "CalebHendren/PyMappr"
 LATEST_RELEASE_API = ("https://api.github.com/repos/"
@@ -61,7 +62,8 @@ def fetch_latest_version(timeout: float = 10.0) -> str:
         LATEST_RELEASE_API,
         headers={"Accept": "application/vnd.github+json",
                  "User-Agent": f"PyMappr/{__version__}"})
-    with urllib.request.urlopen(request, timeout=timeout) as resp:
+    with urllib.request.urlopen(request, timeout=timeout,
+                                context=ssl_context()) as resp:
         payload = json.load(resp)
     return str(payload.get("tag_name", ""))
 

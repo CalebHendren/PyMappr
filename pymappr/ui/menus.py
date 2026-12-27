@@ -187,6 +187,7 @@ class Menus:
             self._add(menu, "About PyMappr", app._about)
             self._add(menu, f"Check for Updates{MORE}", app.on_check_updates)
             menu.add_separator()
+        self._add(menu, "What's New", app.on_whats_new)
         self._add(menu, "Support Me on Ko-fi", app.on_open_kofi)
 
 

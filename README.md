@@ -311,7 +311,11 @@ Project layout:
   `config.py` and `layers_config.py` collect the map settings,
   `python_script.py` and `r_script.py` write the scripts, and `templates/`
   holds the drawing code every exported script ends with
+- `pymappr/geo/downloads.py` - where the optional layers come from, and their
+  download (shared by the app and `scripts/fetch_data.py`)
 - `pymappr/updates.py` - daily update check against the GitHub releases API
+- `pymappr/whats_new.py` - the notes shown once after an update; add those of
+  each release here
 - `pymappr/app.py` - the main window, put together from the handler mixins in
   `pymappr/handlers/` (project files, state, datasets, presets, map settings)
 - `pymappr/headless/` - maps without the window: `document.py` is a map to
@@ -352,7 +356,8 @@ Biodiversity hotspots from [Conservation International, 2016.1](https://zenodo.o
 and Marine provinces from
 [Duke University, EMODnet Ingestion](https://zenodo.org/records/24752821),
 after Longhurst 2006, *Ecological Geography of the Sea*, and Flanders Marine
-Institute 2009, *Longhurst Provinces*, all three CC-BY) are fetched by
-`scripts/fetch_data.py`. If a source is unavailable, that layer is skipped and
-the rest of PyMappr works as usual.
+Institute 2009, *Longhurst Provinces*) come with the installers. The ecoregions
+and the marine provinces are CC-BY 4.0, the hotspots CC-BY-SA 4.0. When you run
+PyMappr from source, `scripts/fetch_data.py` downloads them, and if one is
+missing, ticking its box in the app offers to download it.
 

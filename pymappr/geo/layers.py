@@ -11,6 +11,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from pymappr.geo.downloads import extra_layer
+
 __all__ = ["LayerStore", "LAYER_SPECS", "OPTIONAL_LAYERS",
            "CONTINENT_EXTENTS", "default_data_dir", "BoundedCache"]
 
@@ -205,7 +207,7 @@ LAYER_SPECS = {
     "regions": LayerSpec("regions", "ne_10m_geography_regions_polys",
                          "polygon", 150),
     # ------------------------------------------ biodiversity & ecoregions
-    # Optional overlays from external open datasets (see scripts/fetch_data.py):
+    # Optional overlays from external open datasets (see pymappr/geo/downloads.py):
     # Conservation International biodiversity hotspots, RESOLVE terrestrial
     # ecoregions, and Longhurst's marine provinces.
     "biodiversity": LayerSpec("biodiversity", "biodiversity_hotspots",
@@ -216,8 +218,9 @@ LAYER_SPECS = {
 }
 
 # Layers whose data is fetched from external sources rather than Natural
-# Earth; they are optional and absent until scripts/fetch_data.py downloads
-# them, so the app checks availability before drawing them.
+# Earth (see pymappr/geo/downloads.py). The installers carry them, but a source
+# checkout may lack them, so the app checks before drawing them and offers to
+# download the one that is missing.
 OPTIONAL_LAYERS = frozenset({"biodiversity", "ecoregions", "marine_provinces"})
 
 # Derived layers: filtered or assembled views of the specs above.
@@ -308,6 +311,32 @@ def default_data_dir() -> Path:
     return Path(__file__).resolve().parents[2] / "data"
 
 
+def user_cache_dir() -> Path:
+    """The per-user cache directory."""
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA",
+                              Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Caches"
+    else:
+        base = os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")
+    return Path(base) / "pymappr"
+
+
+def _first_writable(*folders: Path) -> Path | None:
+    """The first folder that takes files, made if need be."""
+    for folder in folders:
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            probe = folder / ".write-probe"
+            probe.touch()
+            probe.unlink()
+        except OSError:
+            continue
+        return folder
+    return None
+
+
 class LayerStore:
     """Loads and caches Natural Earth layers on first use.
 
@@ -338,27 +367,18 @@ class LayerStore:
         PyInstaller bundle), or None if nothing is writable."""
         if self._cache_root is not False:
             return self._cache_root
-        candidates = [self.data_dir / "cache"]
-        if sys.platform == "win32":
-            base = os.environ.get("LOCALAPPDATA",
-                                  Path.home() / "AppData" / "Local")
-        elif sys.platform == "darwin":
-            base = Path.home() / "Library" / "Caches"
-        else:
-            base = os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")
-        candidates.append(Path(base) / "pymappr")
-        self._cache_root = None
-        for root in candidates:
-            try:
-                root.mkdir(parents=True, exist_ok=True)
-                probe = root / ".write-probe"
-                probe.touch()
-                probe.unlink()
-            except OSError:
-                continue
-            self._cache_root = root
-            break
+        self._cache_root = _first_writable(self.data_dir / "cache",
+                                           user_cache_dir())
         return self._cache_root
+
+    def downloads_dir(self) -> Path | None:
+        """Where a layer downloaded from the app goes: beside the others in
+        a source checkout, the per-user cache directory for an installed
+        app, or None if nothing is writable."""
+        own = user_cache_dir() / "shapes"
+        if getattr(sys, "frozen", False):
+            return _first_writable(own)
+        return _first_writable(self.data_dir / "shapes", own)
 
     def check_data(self) -> str | None:
         """Return an error message if the data directory is unusable."""
@@ -366,7 +386,8 @@ class LayerStore:
                  / (LAYER_SPECS["countries"].directory + ".shp"))
         if not probe.exists():
             return (f"Map data not found in {self.data_dir}.\n"
-                    "Run 'python scripts/fetch_data.py' first.")
+                    "Installing PyMappr again brings it back. From source, "
+                    "run 'python scripts/fetch_data.py' first.")
         return None
 
     def has_layer_data(self, key: str) -> bool:
@@ -384,8 +405,14 @@ class LayerStore:
 
     def _shapefile_path(self, directory: str,
                         shapefile: str | None = None) -> Path:
-        name = shapefile or directory
-        return self.data_dir / "shapes" / directory / f"{name}.shp"
+        inside = Path("shapes", directory, f"{shapefile or directory}.shp")
+        path = self.data_dir / inside
+        if not path.exists() and extra_layer(directory) is not None:
+            # One the app downloaded may be in the user's own folder.
+            own = user_cache_dir() / inside
+            if own.exists():
+                return own
+        return path
 
     # Time and space O(s): the size of the file, or of its pickle.
     def _read_shapefile(self, path: Path):

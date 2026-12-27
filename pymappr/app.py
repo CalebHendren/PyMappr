@@ -12,9 +12,10 @@ matplotlib.use("TkAgg")
 
 from matplotlib.figure import Figure  # noqa: E402
 
-from pymappr import __version__, updates  # noqa: E402
+from pymappr import __version__, updates, whats_new  # noqa: E402
 from pymappr.files import projects  # noqa: E402
 from pymappr.files.projects import DatasetEntry  # noqa: E402
+from pymappr.geo.downloads import EXTRA_LAYERS  # noqa: E402
 from pymappr.geo.layers import LayerStore  # noqa: E402
 from pymappr.handlers import (  # noqa: E402
     DatasetsMixin, MapSettingsMixin, PresetsMixin, ProjectFilesMixin,
@@ -29,6 +30,7 @@ from pymappr.ui.filter_bar import FilterBar  # noqa: E402
 from pymappr.ui.map_canvas import DebouncedFigureCanvasTkAgg  # noqa: E402
 from pymappr.ui.menus import build_menus  # noqa: E402
 from pymappr.ui.toolbar import MapNavigation, Toolbar  # noqa: E402
+from pymappr.ui.whats_new import WhatsNewDialog  # noqa: E402
 
 # Still reachable from here: the tests stub pymappr.app.messagebox and
 # pymappr.app.simpledialog, and scripts import the two constants.
@@ -61,6 +63,7 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
         self.project_path: Path | None = None
         self.project_name: str = UNTITLED
         self._asking_system = False
+        self._whats_new: WhatsNewDialog | None = None
 
         icon = store.icon_path()
         if icon is not None:
@@ -288,8 +291,18 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
             f"PyMappr {__version__}\n\n"
             "Simple mapping software: plot point data on a world map.\n\n"
             "Map data \N{COPYRIGHT SIGN} Natural Earth (public domain),\n"
-            "naturalearthdata.com",
+            "naturalearthdata.com\n\n"
+            + "\n\n".join(layer.credit for layer in EXTRA_LAYERS),
             parent=self.root)
+
+    def on_whats_new(self) -> None:
+        """The latest changes, from the Help menu."""
+        self.show_whats_new(whats_new.latest())
+
+    def show_whats_new(self, notes) -> None:
+        if self._whats_new is not None and self._whats_new.winfo_exists():
+            self._whats_new.destroy()       # one window, not a pile
+        self._whats_new = WhatsNewDialog(self.root, notes)
 
     def on_open_kofi(self) -> None:
         webbrowser.open(updates.KOFI_URL)
@@ -367,7 +380,11 @@ def main() -> int:
         root.withdraw()
         messagebox.showerror("PyMappr - missing map data", error)
         return 1
-    PyMapprApp(root, store)
+    # Asked before the app starts, as it leaves files that show it was used.
+    notes = whats_new.after_update()
+    app = PyMapprApp(root, store)
+    if notes:
+        root.after(500, app.show_whats_new, notes)
     root.mainloop()
     return 0
 
