@@ -73,7 +73,7 @@ def drawn_state(state: dict, renderer, width_cm: float | None = None,
     image's size in inches, for the functions below. *filtered* says that
     the map leaves some rows out, which the scripts do not."""
     state = dict(state)
-    state["inset_export"] = renderer.inset_export()
+    state["inset_export"] = renderer.inset_export(width_cm)
     state["export_margins"] = renderer.export_margins(width_cm)
     state["filtered"] = filtered
     width, height = renderer.export_size_inches(width_cm)

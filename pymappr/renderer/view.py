@@ -145,6 +145,10 @@ class ViewMixin:
             extent = CONTINENT_EXTENTS[extent]
         x0, x1, y0, y1 = self.proj.project_extent(extent)
         wx0, wx1, wy0, wy1 = self.proj.bounds
+        if not (x1 > x0 and y1 > y0):
+            # An area the projection shows nothing of (Australia on a map of
+            # North America) projects to a line along its edge.
+            x0, x1, y0, y1 = self.proj.bounds
         world_w, world_h = wx1 - wx0, wy1 - wy0
 
         self._apply_axes_position()
@@ -291,6 +295,32 @@ class ViewMixin:
         with self._one_view_change():
             self.ax.set_xlim(tuple(xlim))
             self.ax.set_ylim(tuple(ylim))
+
+    def restore_view(self, xlim, ylim) -> None:
+        """:meth:`set_view` for a view from a map box that may have had
+        another shape (a project saved in a wider window): all of it is
+        shown, with more around it where this box has room, so that map
+        units stay square. A whole world fills the box, as ever."""
+        self.set_view(xlim, ylim)
+        if self.proj.hemisphere:
+            self._frame_globe(keep_zoom=True)
+            return
+        self._apply_axes_position()
+        (x0, x1), (y0, y1) = self.get_view()
+        width, height = abs(x1 - x0), abs(y1 - y0)
+        _wx0, _wx1, wy0, wy1 = self.proj.bounds
+        shape = self._map_box_aspect() * height / max(width, 1e-12)
+        if (width >= self.proj.world_width * 0.999
+                or abs(shape - 1.0) < 1e-3):
+            return
+        if shape > 1.0:
+            half = min(width * shape, self.proj.world_width) / 2.0
+            middle = (x0 + x1) / 2.0
+            self.set_view((middle - half, middle + half), (y0, y1))
+        else:
+            half = min(height / shape, max(wy1 - wy0, height)) / 2.0
+            middle = (y0 + y1) / 2.0
+            self.set_view((x0, x1), (middle - half, middle + half))
 
     def zoom(self, factor: float, center: tuple[float, float] | None = None) -> None:
         """Zoom the view by *factor* (>1 zooms in), keeping *center* (map
@@ -625,7 +655,9 @@ class ViewMixin:
         self._axes_margins = (MARGINS_WITH_TICKS if labels_on
                               else MARGINS_PLAIN)
         self._apply_axes_position()
-        # The map box changed shape, and the inset is sized against it.
+        # The map box changed shape: other labels fit, and the inset is
+        # sized against it.
+        self._refresh_labels()
         self._refresh_inset()
 
     def _projected_graticule(self) -> list:

@@ -253,6 +253,29 @@ def cap_polygon(lon0, lat0, radius):
                         for off in (-360.0, 0.0, 360.0)])
 
 
+def split_long_edges(shapes):
+    """*shapes* (an array of lon/lat geometries) with no edge longer than a
+    degree: an edge is reprojected by its two ends and drawn straight between
+    them. Polygons go by way of their rings, as shapely's own segmentize
+    takes many seconds over a detailed ocean."""
+    import shapely
+
+    shapes = np.array(shapes, dtype=object)
+    kinds = shapely.get_type_id(shapes)
+    areas = np.isin(kinds, (3, 6)) & ~shapely.is_empty(shapes)
+    shapes[~areas] = shapely.segmentize(shapes[~areas], 1.0)
+    if areas.any():
+        parts, owner = shapely.get_parts(shapes[areas], return_index=True)
+        rings, part = shapely.get_rings(parts, return_index=True)
+        parts = shapely.polygons(shapely.segmentize(rings, 1.0),
+                                 indices=part)
+        shapes[areas] = shapely.multipolygons(parts, indices=owner)
+        single = kinds == 3
+        shapes[single & areas] = shapely.get_geometry(shapes[single & areas],
+                                                      0)
+    return shapes
+
+
 def clip_band(gdf, low, high, cut):
     """Clip lon/lat data to a latitude band. A regional map is also cut
     open - along the meridian its cone is slit at, or around the point
@@ -271,7 +294,8 @@ def clip_band(gdf, low, high, cut):
                                 cut[0] + turn + 1e-6, 90.0)
                             for turn in (-360.0, 0.0, 360.0)])
     gdf = gdf.clip(band.difference(hole))
-    return gdf.set_geometry(gdf.geometry.segmentize(1.0))
+    return gdf.set_geometry(split_long_edges(gdf.geometry),
+                               crs=gdf.crs)
 
 
 def to_map_crs(gdf):
@@ -282,7 +306,8 @@ def to_map_crs(gdf):
         return gdf
     if CLIP_CAP is not None:
         gdf = gdf.clip(cap_polygon(*CLIP_CAP))
-        gdf = gdf.set_geometry(gdf.geometry.segmentize(1.0))
+        gdf = gdf.set_geometry(split_long_edges(gdf.geometry),
+                               crs=gdf.crs)
     elif PROJ["max_lat"] < 90.0 or PROJ["min_lat"] > -90.0:
         gdf = clip_band(gdf, PROJ["min_lat"], PROJ["max_lat"], PROJ["cut"])
     return gdf.to_crs(MAP_CRS)
@@ -1095,7 +1120,8 @@ def to_inset_crs(gdf):
 
     if INSET["clip_cap"] is not None:
         gdf = gdf.clip(cap_polygon(*INSET["clip_cap"]))
-        gdf = gdf.set_geometry(gdf.geometry.segmentize(1.0))
+        gdf = gdf.set_geometry(split_long_edges(gdf.geometry),
+                               crs=gdf.crs)
     elif INSET["band"] is not None:
         gdf = clip_band(gdf, *INSET["band"], INSET["cut"])
     if INSET["crs"] is not None:

@@ -415,6 +415,15 @@ class InsetMixin:
                              np.full_like(t, y1), y1 - (y1 - y0) * t])
         return xs, ys
 
+    @staticmethod
+    def _nearest_copy(proj, xs, limits) -> np.ndarray:
+        """*xs* on the copy of the world nearest the middle of *limits*."""
+        xs = np.asarray(xs, dtype=float)
+        if not proj.repeats or not np.isfinite(xs).any():
+            return xs
+        away = sum(limits) / 2.0 - (np.nanmin(xs) + np.nanmax(xs)) / 2.0
+        return xs + round(away / proj.world_width) * proj.world_width
+
     def _inset_box_target(self, view) -> str | None:
         if not self._inset.box:
             return None
@@ -437,9 +446,12 @@ class InsetMixin:
                 *self._box_ring(x0, x1, y0, y1))
             xs, ys = self._inset_proj.forward_repeated(lons, lats,
                                                        clamp=False)
+            xs = self._nearest_copy(self._inset_proj, xs,
+                                    self._inset_limits[:2])
         elif target == "main":
             xs, ys = self.proj.forward_repeated(
                 *self._box_ring(*self._inset_region), clamp=False)
+            xs = self._nearest_copy(self.proj, xs, self.ax.get_xlim())
         else:
             return None
         return target, np.asarray(xs, float), np.asarray(ys, float)
@@ -467,15 +479,20 @@ class InsetMixin:
 
     # -------------------------------------------------------------- export
 
-    def inset_export(self) -> dict | None:
-        """Everything the code export needs to redraw the inset as it is on
-        screen, as plain JSON-able values, or None without an inset.
+    def inset_export(self, width_cm: float | None = None) -> dict | None:
+        """Everything the code export needs to redraw the inset as it is in
+        the saved image, at a print width of *width_cm* if given, as plain
+        JSON-able values, or None without an inset.
 
         The region, projection and box are resolved here rather than in the
         exported script, so the script needs no state or country lookup.
         """
         if self._inset_ax is None:
             return None
+        with self._cropped_for_export(width_cm):
+            return self._inset_values()
+
+    def _inset_values(self) -> dict:
         proj, opts = self._inset_proj, self._inset
         box = self.inset_box_xy()
 

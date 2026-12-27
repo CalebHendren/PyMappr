@@ -156,3 +156,38 @@ def test_saving_narrow_lays_the_lettering_out_again_and_puts_it_back(
     r.save_image(str(tmp_path / "narrow.png"), dpi=100, width_cm=8.5)
     assert during and during[0] < wide
     np.testing.assert_array_equal(_pixels(r), before)
+
+
+def test_splitting_long_edges_keeps_the_shapes():
+    import shapely
+    from shapely.geometry import (LineString, MultiPolygon, Point, Polygon,
+                                  box)
+
+    from pymappr.geo.layers import split_long_edges
+
+    ring = Polygon(box(0, 0, 30, 20).exterior, [box(5, 5, 15, 9).exterior,
+                                                box(18, 5, 25, 9).exterior])
+    shapes = [ring, MultiPolygon([ring, box(40, 0, 50, 5)]), Polygon(), None,
+              LineString([(0, 0), (9, 0)]), Point(1, 2)]
+    split = split_long_edges(shapes)
+    assert split[3] is None and split[2].is_empty
+    for old, new in zip(shapes, split):
+        if old is None:
+            continue
+        assert shapely.equals(old, new)
+    assert len(shapely.get_coordinates(split[0])) > 100
+    assert len(shapely.get_coordinates(split[4])) == 10
+    assert shapely.get_num_interior_rings(
+        shapely.get_parts(split[0])[0]) == 2
+
+
+def test_the_labels_fit_the_map_with_its_grid_on(store):
+    # The grid's margins make the map smaller; the labels were chosen for the
+    # size before, until something else (a save) placed them again.
+    r = _on(store)
+    r.set_projection("Robinson")
+    r.set_labels("countries", True)
+    r.set_graticule(10)
+    before = _pixels(r)
+    r._refresh_labels()
+    assert np.array_equal(before, _pixels(r))

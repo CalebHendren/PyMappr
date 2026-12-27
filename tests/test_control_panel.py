@@ -369,3 +369,15 @@ def test_dismissed_kofi_button_stays_hidden_on_the_next_launch(tk_root):
         assert not hasattr(widget, "_kofi_row")
     finally:
         widget.destroy()
+
+
+def test_a_headings_colour_shows_on_the_rows_that_take_it(editor):
+    dialog, overrides, _changes = editor
+    heading, own, taken, other = [row[0] for row in dialog.rows]
+    dialog._set(own, "color", "#123456")
+    before = {key: dialog._widgets[key]["color"].color for key in (own, other)}
+    dialog._widgets[heading]["color"]._command("#00ff00")
+    assert overrides[heading]["color"] == "#00ff00"
+    assert dialog._widgets[taken]["color"].color == "#00ff00"
+    assert before == {key: dialog._widgets[key]["color"].color
+                      for key in (own, other)}

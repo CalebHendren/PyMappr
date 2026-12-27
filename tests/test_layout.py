@@ -288,3 +288,19 @@ def test_the_blank_label_is_used_for_plain_groups_too():
                            DEFAULT_PALETTE)
     assert [label for label, *_ in layout.groups] == ["Eleusis",
                                                       "Unidentified"]
+
+
+def test_blank_rows_of_two_datasets_are_told_apart():
+    import pandas as pd
+
+    entries = []
+    for name in ("A", "B"):
+        frame = pd.DataFrame({"name1": [name, ""], "lon": [1.0, 2.0],
+                              "lat": [3.0, 4.0]})
+        frame.attrs["name_labels"] = ["Genus"]
+        entries.append(DatasetEntry(dataset=PointDataset(frame, ""),
+                                    name=name, group_by="Genus"))
+    layout = layout_points(entries, LegendOptions(blank_label="Unknown"),
+                           DEFAULT_PALETTE)
+    assert [label for label, *_ in layout.groups] == [
+        "A", "Unknown", "B", "Unknown (B)"]

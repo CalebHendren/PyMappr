@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import shutil
 import sys
 import time
 from dataclasses import dataclass, field
@@ -49,10 +51,20 @@ def write_whole(path: Path, text: str) -> None:
     """Write a file so that it is either the new one or the old one. A
     full disk or a crash part-way leaves what was there untouched."""
     path = path.resolve()       # replace a link's target, not the link
-    part = path.with_name(path.name + ".part")
+    part = path.with_name(f".pymappr-{os.getpid()}.part")
     try:
+        if path.exists() and not os.access(path, os.W_OK):
+            raise PermissionError(f"{path} is read-only")
         part.write_text(text, encoding="utf-8")
+        if path.exists():
+            with contextlib.suppress(OSError):
+                shutil.copymode(path, part)
         os.replace(part, path)
+    except PermissionError:
+        # A folder that takes no new files, or on Windows a file that a sync
+        # program has open: only writing over the old one is left.
+        part.unlink(missing_ok=True)
+        path.write_text(text, encoding="utf-8")
     except OSError:
         part.unlink(missing_ok=True)
         raise

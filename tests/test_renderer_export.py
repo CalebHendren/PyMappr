@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -206,3 +208,14 @@ def test_a_sharp_export_draws_finer_coastlines(monkeypatch):
     with r._vector_detail_for(100):  # screen resolution: nothing to do
         pass
     assert seen == []
+
+
+@pytest.mark.parametrize("fmt", ["pdf", "svg"])
+def test_the_packaged_app_can_save_vector_files(fmt):
+    """matplotlib imports a file format's writer only when it is used, which
+    PyInstaller does not see: the spec has to name it."""
+    from matplotlib.backend_bases import get_registered_canvas_class
+
+    writer = get_registered_canvas_class(fmt).__module__
+    spec = Path(__file__).resolve().parent.parent / "packaging/pymappr.spec"
+    assert f'"{writer}"' in spec.read_text(encoding="utf-8")

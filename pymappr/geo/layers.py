@@ -27,6 +27,29 @@ _KEEP_COLUMNS = {
 }
 
 
+def split_long_edges(shapes):
+    """*shapes* (an array of lon/lat geometries) with no edge longer than a
+    degree: an edge is reprojected by its two ends and drawn straight between
+    them. Polygons go by way of their rings, as shapely's own segmentize
+    takes many seconds over a detailed ocean."""
+    import shapely
+
+    shapes = np.array(shapes, dtype=object)
+    kinds = shapely.get_type_id(shapes)
+    areas = np.isin(kinds, (3, 6)) & ~shapely.is_empty(shapes)
+    shapes[~areas] = shapely.segmentize(shapes[~areas], 1.0)
+    if areas.any():
+        parts, owner = shapely.get_parts(shapes[areas], return_index=True)
+        rings, part = shapely.get_rings(parts, return_index=True)
+        parts = shapely.polygons(shapely.segmentize(rings, 1.0),
+                                 indices=part)
+        shapes[areas] = shapely.multipolygons(parts, indices=owner)
+        single = kinds == 3
+        shapes[single & areas] = shapely.get_geometry(shapes[single & areas],
+                                                      0)
+    return shapes
+
+
 @dataclass(frozen=True)
 class LayerSpec:
     key: str
@@ -435,9 +458,9 @@ class LayerStore:
             gdf = self.frame(key, zoom=zoom)
             if clip_shape is not None:
                 gdf = gdf.clip(clip_shape)
-                # An edge is reprojected by its two ends and drawn straight
-                # between them; the clip leaves edges as long as the map.
-                gdf = gdf.set_geometry(gdf.geometry.segmentize(1.0))
+                # The clip leaves edges as long as the map.
+                gdf = gdf.set_geometry(split_long_edges(gdf.geometry),
+                                       crs=gdf.crs)
             elif max_lat < 90.0:
                 gdf = gdf.clip(box(-180, -max_lat, 180, max_lat))
             self._projected[cache_key] = gdf.to_crs(crs)

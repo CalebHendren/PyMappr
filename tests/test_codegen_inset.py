@@ -318,7 +318,7 @@ def test_renderer_inset_reaches_the_exported_script():
 
 def test_the_scripts_get_the_map_as_the_renderer_drew_it():
     renderer = types.SimpleNamespace(
-        inset_export=inset_export,
+        inset_export=lambda width: inset_export(),
         export_margins=lambda width: (0.1, 0.1, 0.9, 0.9),
         export_size_inches=lambda width: (4.0, 6.0))
     state = make_state()

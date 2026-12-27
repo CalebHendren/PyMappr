@@ -3,6 +3,7 @@ and the session saved on exit and restored at the next launch."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import shutil
 from pathlib import Path
@@ -246,8 +247,11 @@ class ProjectFilesMixin:
     def _set_session_aside(self, path: Path) -> None:
         """Keep a session that would not open (from a newer PyMappr, or
         damaged), which closing the app would otherwise overwrite."""
-        self._apply_state(json.loads(json.dumps(self._default_state)))
         kept = path.with_name(path.name + ".bad")
+        number = 2
+        while kept.exists():
+            kept = path.with_name(f"{path.name}.{number}.bad")
+            number += 1
         try:
             path.replace(kept)
         except OSError:
@@ -279,4 +283,6 @@ class ProjectFilesMixin:
             if self.entries:
                 self.set_status("Restored your previous session.")
         except Exception:  # noqa: BLE001 - a bad session must not block startup
+            with contextlib.suppress(Exception):
+                self._apply_state(json.loads(json.dumps(self._default_state)))
             self._set_session_aside(path)

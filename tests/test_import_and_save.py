@@ -194,3 +194,67 @@ def test_a_download_cut_short_is_not_kept(tmp_path, monkeypatch):
     dest.write_bytes(b"PK\x03\x04half")     # one kept by an older version
     with pytest.raises(RuntimeError, match="incomplete download"):
         fetch.download("10m", "physical", "layer", dest, retries=1)
+
+
+# ------------------------------------------------- lines typed two ways
+
+@pytest.mark.parametrize("line", ["45,120\t1", "38,100;5", "45,5; 120"])
+def test_a_line_that_reads_two_ways_is_reported(line):
+    dataset = build_manual_dataset("L", line)
+    assert not len(dataset) and "two ways" in dataset.skipped[0]
+
+
+@pytest.mark.parametrize("line, point", [
+    ("45,5; -120,3", (-120.3, 45.5)), ("45,120\tSite A", (120, 45)),
+    ("38.5,100\t5", (100, 38.5)), ("45,120,1", (120, 45)),
+    ("45.5; 120; 1,5", (120, 45.5))])
+def test_a_line_that_reads_one_way_is_taken(line, point):
+    assert _points(build_manual_dataset("L", line)) == [point]
+
+
+# ------------------------------------------------------ writing in place
+
+@pytest.mark.skipif(os.name == "nt" or not hasattr(os, "geteuid")
+                    or os.geteuid() == 0, reason="needs Unix permissions")
+def test_saving_keeps_the_files_mode_and_needs_no_new_file(tmp_path):
+    path = tmp_path / "a.pymappr"
+    path.write_text("old", encoding="utf-8")
+    path.chmod(0o664)
+    projects.write_whole(path, "new")
+    assert path.stat().st_mode & 0o777 == 0o664
+    tmp_path.chmod(0o555)
+    try:
+        projects.write_whole(path, "newer")
+    finally:
+        tmp_path.chmod(0o755)
+    assert path.read_text(encoding="utf-8") == "newer"
+    path.chmod(0o444)
+    with pytest.raises(PermissionError):
+        projects.write_whole(path, "no")
+    assert path.read_text(encoding="utf-8") == "newer"
+    assert [p.name for p in tmp_path.iterdir()] == ["a.pymappr"]
+
+
+def test_a_file_held_open_by_another_program_is_written_over(tmp_path,
+                                                             monkeypatch):
+    path = tmp_path / ("n" * 240 + ".pymappr")
+    projects.write_whole(path, "old")
+
+    def refuse(*_args):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(projects.os, "replace", refuse)
+    projects.write_whole(path, "new")
+    assert path.read_text(encoding="utf-8") == "new"
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+def test_a_second_bad_session_does_not_replace_the_first(tmp_path,
+                                                         monkeypatch):
+    session = tmp_path / "session.pymappr"
+    monkeypatch.setattr(projects, "session_path", lambda: session)
+    for text in ("{ one", "{ two"):
+        session.write_text(text, encoding="utf-8")
+        _App()._restore_session()
+    assert sorted(p.read_text(encoding="utf-8")
+                  for p in tmp_path.iterdir()) == ["{ one", "{ two"]

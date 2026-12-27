@@ -66,6 +66,10 @@ a = Analysis(
     hiddenimports=[
         "pymappr.app",
         "matplotlib.backends.backend_tkagg",
+        # matplotlib loads these only when a PDF or SVG is saved; without
+        # them the frozen app cannot save either.
+        "matplotlib.backends.backend_pdf",
+        "matplotlib.backends.backend_svg",
         # pandas loads its Excel engine lazily; without this the frozen
         # app cannot import .xlsx, .xls or .ods workbooks.
         "openpyxl",

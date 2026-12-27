@@ -301,10 +301,11 @@ clip_lonlat <- function(data, cap = NULL, band = NULL, cut = NULL) {
     return(data)
   }
   data <- suppressMessages(suppressWarnings(sf::st_intersection(data, shape)))
-  if (is.null(cut)) return(data)
+  if (is.null(cut)) {
+    return(if (is.null(cap)) data else split_long_edges(data))
+  }
   # A regional map is cut open along the meridian its cone is slit at, or
-  # around the point opposite its centre, and its long edges are split up,
-  # since an edge is reprojected by its two ends only.
+  # around the point opposite its centre.
   hole <- if (length(cut) == 3) {
     cap_polygon(cut[1], cut[2], cut[3])
   } else {
@@ -315,7 +316,13 @@ clip_lonlat <- function(data, cap = NULL, band = NULL, cut = NULL) {
         crs = sf::st_crs("EPSG:4326")))
     })))
   }
-  data <- suppressMessages(suppressWarnings(sf::st_difference(data, hole)))
+  split_long_edges(
+    suppressMessages(suppressWarnings(sf::st_difference(data, hole))))
+}
+
+split_long_edges <- function(data) {
+  # An edge is reprojected by its two ends only and drawn straight between
+  # them, so none may be longer than a degree.
   if (nrow(data) == 0) return(data)
   # Without a CRS the length is in the data's own units, degrees.
   flat <- sf::st_set_crs(sf::st_geometry(data), NA)

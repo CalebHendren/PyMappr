@@ -272,8 +272,8 @@ def _plain_layout(entry, shown, palette, palette_offset, multi, used,
                        else label)
             if multi and label == "All points":
                 display = entry.name
-            elif multi and label in used:
-                display = f"{label} ({entry.name})"
+            elif multi and display in used:
+                display = f"{display} ({entry.name})"
         used.add(display)
         if options.counts:
             display = format_count(display, len(sub), total,

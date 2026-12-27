@@ -341,6 +341,11 @@ class Projection:
         if self.crs is None:
             return x0, x1, y0, y1
         seam = self.lon_0 + 180.0
+        if x1 - x0 < 360.0 and not self.hemisphere:
+            # Longitudes run on past +/-180 on the copies of the world; start
+            # from the one the map is centred on.
+            turn = np.floor((x0 - seam + 360.0) / 360.0) * 360.0
+            x0, x1 = float(x0 - turn), float(x1 - turn)
         if not self.hemisphere and self.lon_halfspan >= 180.0 and x1 > seam:
             # A box across the antimeridian, its east edge given past 180:
             # that part is drawn on the world copy one world-width east.

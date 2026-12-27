@@ -455,6 +455,7 @@ def _parse_line(line: str, lat_first: bool) -> tuple[float, float, str]:
         # commas separate as well ("38, -100; Site A").
         splits.insert(0, re.split(r"[;\t]", line))
     error = CoordinateError(f"expected two coordinates, got {line!r}")
+    readings = []
     for fields in splits:
         parts = [part.strip() for part in fields if part.strip()]
         if len(parts) < 2:
@@ -468,8 +469,18 @@ def _parse_line(line: str, lat_first: bool) -> tuple[float, float, str]:
         except CoordinateError as exc:
             error = exc
             continue
-        return lon, lat, ", ".join(parts[2:])
-    raise error
+        readings.append((lon, lat, ", ".join(parts[2:])))
+    if not readings:
+        raise error
+    if len(readings) == 2:
+        # "45,5; -120,3" has a decimal comma in both. With one in only one
+        # of them, "45,120; 1" is as likely a point labelled 1.
+        first, second = [part for part in splits[0] if part.strip()][:2]
+        if ("," in first) != ("," in second):
+            raise CoordinateError(
+                f"{line!r} can be read two ways; write decimals with a "
+                "point, or separate everything with commas")
+    return readings[0]
 
 
 def build_manual_dataset(legend: str, text: str,

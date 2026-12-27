@@ -149,7 +149,7 @@ def test_the_dialog_says_when_the_filter_hides_rows():
 
     entry = manual_entry()
     renderer = types.SimpleNamespace(
-        inset_export=lambda: None,
+        inset_export=lambda width: None,
         export_margins=lambda width: (0.1, 0.1, 0.9, 0.9),
         export_size_inches=lambda width: (width or 9.0, 6.5))
     app = types.SimpleNamespace(
