@@ -292,3 +292,18 @@ def test_an_area_the_projection_cannot_show_gives_its_whole_region():
     r.set_extent((112, 154, -39, -11))
     (x0, x1), (y0, y1) = r.get_view()
     assert x1 > x0 and y1 > y0
+
+
+@pytest.mark.parametrize("projection", ["Equirectangular",
+                                        "Lambert: S. America"])
+def test_the_grids_labels_do_not_squash_the_map(projection):
+    r = _renderer()
+    r.set_projection(projection)
+    r.set_extent((-72, -52, -30, -8))
+    before = r.get_view()
+    for interval in (10, None, 10):
+        r.set_graticule(interval)
+        assert _squareness(r) == pytest.approx(1.0, abs=1e-6)
+    r.set_graticule(None)
+    for old, new in zip(before, r.get_view()):
+        assert new == pytest.approx(old)

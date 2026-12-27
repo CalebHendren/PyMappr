@@ -612,6 +612,11 @@ class ViewMixin:
         self._graticule = interval
         self._graticule_labels = show_labels
         self._apply_graticule()
+        # The labels take their room from the map box. A whole world goes on
+        # filling it.
+        x0, x1 = self.ax.get_xlim()
+        if abs(x1 - x0) < self.proj.world_width * 0.999:
+            self._refit_view_to_box()
 
     def _apply_graticule(self) -> None:
         for artist in self._artists.pop("graticule", []):
