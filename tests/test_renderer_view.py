@@ -280,6 +280,36 @@ def test_a_view_from_a_window_of_another_shape_is_not_stretched(projection,
     assert ny0 <= y0 + slack and ny1 >= y1 - slack
 
 
+@pytest.mark.parametrize("projection", ["Equirectangular", "Robinson",
+                                        "Lambert: S. America",
+                                        "Globe (Orthographic)"])
+def test_relaunching_in_the_same_window_keeps_the_view(projection):
+    # The session is restored before the window has its real size.
+    saved = _renderer(14.0, 6.0)
+    saved.set_projection(projection)
+    saved.set_extent((-72, -52, -30, -8))
+    first = view = saved.get_view()
+    for _launch in range(3):
+        r = _renderer(9.0, 6.5)
+        r.set_projection(projection)
+        r.restore_view(*view)
+        for size in ((11.0, 6.5), (14.0, 6.0)):
+            r.fig.set_size_inches(*size)
+            r._on_resize(None)
+        view = r.get_view()
+    for old, new in zip(first, view):
+        assert new == pytest.approx(old)
+
+
+def test_a_resize_after_moving_the_map_does_not_bring_the_saved_view_back():
+    r = _renderer(9.0, 6.5)
+    r.restore_view((-100, -20), (-20, 10))
+    r.set_view((0, 40), (30, 60))
+    r.fig.set_size_inches(14.0, 6.0)
+    r._on_resize(None)
+    assert r.get_view()[1] == pytest.approx((30, 60))
+
+
 def test_a_whole_world_is_restored_whole():
     r = _renderer()
     r.restore_view((-180, 180), (-90, 90))

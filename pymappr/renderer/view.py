@@ -58,6 +58,8 @@ class ViewMixin:
         self.proj = get_projection("Equirectangular")
         self._extent_request = "World"
         self._orientation = "landscape"
+        # What restore_view was given and what it showed, until the map moves.
+        self._restored_view: tuple | None = None
         self._graticule: float | None = None
         self._graticule_labels = True
         # Base axes margins currently in effect (with or without room for
@@ -282,7 +284,15 @@ class ViewMixin:
         map units square in either orientation."""
         if self._suspend_resize or self._in_limits_refresh:
             return
-        self._refit_view_to_box()
+        saved, fitted = self._restored_view or (None, None)
+        if saved and np.allclose(self.get_view(), fitted, rtol=1e-9, atol=0):
+            # Nobody has moved the map since it was opened: fit what was
+            # saved, not the wider view the last box needed, or the map would
+            # zoom out a little at every launch.
+            self.restore_view(*saved)
+        else:
+            self._restored_view = None
+            self._refit_view_to_box()
         self.redraw()
 
     def get_view(self) -> tuple[tuple[float, float], tuple[float, float]]:
@@ -301,6 +311,10 @@ class ViewMixin:
         another shape (a project saved in a wider window): all of it is
         shown, with more around it where this box has room, so that map
         units stay square. A whole world fills the box, as ever."""
+        self._fit_saved_view(xlim, ylim)
+        self._restored_view = ((tuple(xlim), tuple(ylim)), self.get_view())
+
+    def _fit_saved_view(self, xlim, ylim) -> None:
         self.set_view(xlim, ylim)
         if self.proj.hemisphere:
             self._frame_globe(keep_zoom=True)
