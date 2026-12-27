@@ -255,6 +255,28 @@ def test_a_heading_can_move_down_past_its_own_rows(tk_root):
     assert order[0] == row_key("color", "Xanthopygus")
 
 
+def test_a_headings_color_stays_on_its_rows_after_a_move(tk_root,
+                                                         monkeypatch):
+    built: list = []
+    build = LegendEditorDialog._build_row
+
+    def record(dialog, parent, index, key, *rest):
+        build(dialog, parent, index, key, *rest)
+        built.append((key, dialog._widgets[key]["color"].color))
+
+    monkeypatch.setattr(LegendEditorDialog, "_build_row", record)
+    dialog = LegendEditorDialog(tk_root, _rows(), {}, lambda: None)
+    dialog._set_color(row_key("color", "Eleusis"), "#123456")
+    built.clear()
+    dialog._move(2, -1)
+    tk_root.update_idletasks()
+    assert dict(built) == {
+        row_key("color", "Eleusis"): "#123456",
+        row_key("pair", "Eleusis", "andina"): "#123456",
+        row_key("pair", "Eleusis", "chapadensis"): "#123456",
+        row_key("color", "Xanthopygus"): "#1f77b4"}
+
+
 def test_reset_clears_every_override(tk_root):
     overrides = {row_key("color", "Eleusis"): {"label": "x"}}
     dialog = LegendEditorDialog(tk_root, _rows(), overrides, lambda: None)

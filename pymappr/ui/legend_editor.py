@@ -92,7 +92,8 @@ class LegendEditorDialog(Dialog):
                    lambda _e, k=key, v=label: self._set(
                        k, "label", v.get().strip(), redraw=False))
 
-        well = ColorWell(parent, override.get("color") or style.color,
+        well = ColorWell(parent, override.get("color")
+                         or self._heading_color(index) or style.color,
                          lambda chosen, k=key: self._set_color(k, chosen),
                          title="Color for This Row")
         well.grid(row=index + 1, column=3, padx=theme.px(5))
@@ -157,6 +158,15 @@ class LegendEditorDialog(Dialog):
                 break
             if not self.overrides.get(below, {}).get("color"):
                 self._widgets[below]["color"].color = color
+
+    def _heading_color(self, index: int) -> str | None:
+        """The color chosen for the heading a row stands under."""
+        if not self.rows[index][3]:
+            return None
+        for key, _value, _style, depth in reversed(self.rows[:index]):
+            if not depth:
+                return self.overrides.get(key, {}).get("color")
+        return None
 
     def _redraw_now(self) -> None:
         self._pending_redraw = None

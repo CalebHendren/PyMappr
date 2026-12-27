@@ -4,6 +4,7 @@ import contextlib
 import json
 import os
 import shutil
+import uuid
 import sys
 import time
 from dataclasses import dataclass, field
@@ -48,13 +49,14 @@ def config_dir() -> Path:
 
 
 def write_whole(path: Path, text: str) -> None:
-    """Write a file so that it is either the new one or the old one. A
-    full disk or a crash part-way leaves what was there untouched."""
+    """Write a file so that it is either the new one or the old one: a full
+    disk or a crash part-way leaves what was there untouched. Only where the
+    system refuses to replace the file is it written over in place."""
     path = path.resolve()       # replace a link's target, not the link
-    part = path.with_name(f".pymappr-{os.getpid()}.part")
+    if path.exists() and not os.access(path, os.W_OK):
+        raise PermissionError(f"{path} is read-only")
+    part = path.with_name(f".pymappr-{uuid.uuid4().hex[:12]}.part")
     try:
-        if path.exists() and not os.access(path, os.W_OK):
-            raise PermissionError(f"{path} is read-only")
         part.write_text(text, encoding="utf-8")
         if path.exists():
             with contextlib.suppress(OSError):

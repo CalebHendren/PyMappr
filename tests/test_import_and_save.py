@@ -47,6 +47,14 @@ def test_accents_survive_every_encoding_excel_writes(tmp_path, encoding):
     assert list(dataset.frame["name1"]) == ["Müller"]
 
 
+def test_one_bad_byte_does_not_garble_the_other_accents(tmp_path):
+    path = tmp_path / "a.csv"
+    path.write_bytes("Finder,Lon,Lat\nMüller,10,20\nPeña,11,21\n".encode()
+                     + b"Caf\xe9,12,22\n")
+    assert list(load_csv(str(path)).frame["name1"]) == [
+        "Müller", "Peña", "Caf\N{REPLACEMENT CHARACTER}"]
+
+
 def test_excels_unicode_text_is_read(tmp_path):
     dataset = load_csv(_write(tmp_path, "a.txt",
                               "Finder\tLon\tLat\nMüller\t10\t20\n", "utf-16"))
@@ -258,3 +266,12 @@ def test_a_second_bad_session_does_not_replace_the_first(tmp_path,
         _App()._restore_session()
     assert sorted(p.read_text(encoding="utf-8")
                   for p in tmp_path.iterdir()) == ["{ one", "{ two"]
+
+
+def test_a_read_only_file_is_named_and_left_alone(tmp_path, monkeypatch):
+    path = tmp_path / "a.pymappr"
+    path.write_text("old", encoding="utf-8")
+    monkeypatch.setattr(projects.os, "access", lambda *_args: False)
+    with pytest.raises(PermissionError, match="a.pymappr is read-only"):
+        projects.write_whole(path, "new")
+    assert path.read_text(encoding="utf-8") == "old"

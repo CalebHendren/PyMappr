@@ -136,7 +136,9 @@ def _missing_library(ext: str, exc: ImportError) -> ValueError:
 def _text_encoding(path: str) -> str:
     """How a delimited file is encoded: what its byte order mark says,
     else UTF-8 when it reads as that, else Windows-1252, which is what
-    Excel writes for its plain "CSV" format on a Western Windows."""
+    Excel writes for its plain "CSV" format on a Western Windows. A few bad
+    bytes in a file whose other accents are UTF-8 do not make it Windows-1252.
+    """
     decoder = codecs.getincrementaldecoder("utf-8")()
     with open(path, "rb") as handle:
         chunk = handle.read(1 << 20)
@@ -150,8 +152,17 @@ def _text_encoding(path: str) -> str:
                 chunk = handle.read(1 << 20)
             decoder.decode(b"", final=True)
         except UnicodeDecodeError:
-            return "cp1252"
-    return "utf-8"
+            pass
+        else:
+            return "utf-8"
+    good = bad = 0
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            if not line.isascii():
+                wrong = line.count("\N{REPLACEMENT CHARACTER}")
+                bad += wrong
+                good += sum(char > "\x7f" for char in line) - wrong
+    return "utf-8" if good > bad else "cp1252"
 
 
 def _csv_delimiter(path: str, encoding: str) -> str:
