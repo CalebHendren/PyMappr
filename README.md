@@ -12,7 +12,7 @@ style the points, and export a map ready for a paper.
 ## Download
 
 Get the latest build for your platform from the
-[releases page](../../releases). A new release is built each time a pull
+[releases page](../../releases). Releases are shipped on a rolling basis and a new release is built each time a pull
 request is merged into `main`.
 
 | Platform       | File                                     | Install |
