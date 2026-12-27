@@ -53,6 +53,7 @@ def geometry_paths(shapes) -> tuple[list[Path], np.ndarray]:
         sizes = np.bincount(shape_of[part_of], weights=sizes).astype(int)
     else:
         lines = shapely.get_parts(shapes[np.isin(kinds, _LINES) & filled])
+        lines = lines[~shapely.is_empty(lines)]
         if not len(lines):
             return [], np.empty((0, 4))
         xy = shapely.get_coordinates(lines)

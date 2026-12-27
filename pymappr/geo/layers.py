@@ -27,8 +27,9 @@ _KEEP_COLUMNS = {
 }
 
 
-# Coordinates kept in reprojected frames, at 16 bytes each. Every layer
-# switched on at its finest comes to about five million.
+# Coordinates kept in reprojected frames, at 16 bytes each, besides those of
+# the largest frame. The ecoregions alone come to 15 million, and every other
+# layer at its finest to about 8 million together.
 _PROJECTED_COORDS = 12_000_000
 
 
@@ -248,8 +249,9 @@ class BoundedCache(OrderedDict):
     cache would keep every one of them.
 
     Where entries differ widely in size, *cost* gives an entry's and
-    *budget* is the most they may add up to. The newest entry stays whatever
-    it costs, as it is about to be used.
+    *budget* is the most they may add up to besides the largest of them: one
+    that is over the budget by itself would otherwise push out all the rest,
+    and be pushed out by the next.
     """
 
     def __init__(self, maxsize: int, budget: float | None = None, cost=None):
@@ -270,8 +272,8 @@ class BoundedCache(OrderedDict):
         if self.budget is not None:
             self._costs[key] = self._cost(value)
         while len(self) > self.maxsize or (
-                self.budget is not None and len(self) > 1
-                and sum(self._costs.values()) > self.budget):
+                self.budget is not None and sum(self._costs.values())
+                - max(self._costs.values()) > self.budget):
             oldest, _value = self.popitem(last=False)
             self._costs.pop(oldest, None)
 

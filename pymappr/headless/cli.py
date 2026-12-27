@@ -290,8 +290,7 @@ def _jobs_by(args, path: str) -> list[tuple]:
     values = whole.values(entry, label)
     if not values:
         raise MapError(f"{label} is blank in every row")
-    blank = len(entry.dataset) - sum(
-        whole.count(entry, label, value) for value in values)
+    blank = whole.count(entry, label, "")
     if blank:
         _warn(args, [f"{Path(path).name}: {blank} rows have no {label} and "
                      "are on no map"])

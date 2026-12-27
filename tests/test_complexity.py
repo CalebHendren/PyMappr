@@ -13,6 +13,7 @@ gpd = pytest.importorskip("geopandas")
 from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
 from matplotlib.collections import PathCollection  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
+import shapely  # noqa: E402
 from shapely.geometry import (GeometryCollection, LineString,  # noqa: E402
                               MultiPolygon, Polygon, box)
 
@@ -67,16 +68,20 @@ def test_degrees_minutes_seconds_land_on_their_own_rows():
 
 # ------------------------------------------------------------------- caches
 
-def test_bounded_cache_keeps_within_its_budget_but_never_drops_the_newest():
+def test_bounded_cache_keeps_within_its_budget_besides_the_largest():
     cache = BoundedCache(maxsize=10, budget=100, cost=len)
-    cache["a"], cache["b"] = "x" * 40, "x" * 40
+    cache["a"], cache["b"], cache["c"] = "x" * 40, "x" * 40, "x" * 40
     assert cache["a"]  # used, so "b" is now the oldest
-    cache["c"] = "x" * 40
-    assert list(cache) == ["a", "c"]
-    cache["huge"] = "x" * 500
-    assert list(cache) == ["huge"]
-    cache["d"] = "x"
-    assert list(cache) == ["d"]
+    cache["d"] = "x" * 40
+    assert list(cache) == ["c", "a", "d"]
+
+
+def test_an_entry_over_the_budget_does_not_push_out_the_rest():
+    cache = BoundedCache(maxsize=10, budget=100, cost=len)
+    cache["a"], cache["huge"], cache["b"] = "x" * 40, "x" * 500, "x" * 40
+    assert list(cache) == ["a", "huge", "b"]
+    cache["huge too"] = "x" * 500  # only the largest is let off
+    assert list(cache) == ["b", "huge too"]
 
 
 # --------------------------------------------------------------- map layers
@@ -109,6 +114,9 @@ def _pixels(draw, view) -> np.ndarray:
 STYLE = {"facecolor": "#aaccee", "edgecolor": "#123456", "linewidth": 3.0}
 
 
+# Before 1.1, geopandas drew a hole wound like its outline filled in.
+@pytest.mark.skipif(gpd.__version__.startswith("1.0"),
+                    reason="geopandas 1.0 draws some shapes differently")
 @pytest.mark.parametrize("view", [(-50, 50, -50, 50), (-3, 7, -3, 7),
                                   (0.5, 2.5, 0.5, 2.5), (3.2, 4.8, 3.2, 4.8),
                                   (200, 210, 200, 210)])
@@ -120,8 +128,8 @@ def test_a_layer_draws_the_same_pixels_as_geopandas(view, lines):
     paths, bounds = geometry_paths(shapes.values)
     ours = _pixels(lambda ax: ax.add_collection(
         MapCollection(paths, bounds, **STYLE), autolim=False), view)
-    theirs = _pixels(lambda ax: shapes.plot(ax=ax, aspect=None,
-                                            add_labels=False, **STYLE), view)
+    theirs = _pixels(lambda ax: shapes.plot(ax=ax, aspect=None, **STYLE)
+                     .set(xlabel="", ylabel=""), view)
     np.testing.assert_array_equal(ours, theirs)
 
 
@@ -136,6 +144,13 @@ def test_a_draw_hands_over_only_the_paths_in_view(monkeypatch):
             (-14, -6, -14, -6))
     assert 0 < drawn[0] < 12 < len(paths)
     assert len(layer.get_paths()) == len(paths)
+
+
+def test_an_empty_part_of_a_line_is_left_out():
+    lines = shapely.from_wkt("MULTILINESTRING ((0 0, 1 1), EMPTY)")
+    paths, bounds = geometry_paths([lines])
+    assert len(paths) == 1
+    assert bounds.tolist() == [[0, 0, 1, 1]]
 
 
 def test_slivers_of_line_beside_polygons_are_left_out():

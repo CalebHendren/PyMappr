@@ -152,9 +152,11 @@ class LegendEditorDialog(Dialog):
         """Color a row, and show it on the rows under a heading, which take
         its color unless they have their own."""
         self._set(key, "color", color)
-        keys = [row[0] for row in self.rows]
-        for below, _value, _style, depth in self.rows[keys.index(key) + 1:]:
-            if not depth or self.rows[keys.index(key)][3]:
+        index = [row[0] for row in self.rows].index(key)
+        if self.rows[index][3]:
+            return
+        for below, _value, _style, depth in self.rows[index + 1:]:
+            if not depth:
                 break
             if not self.overrides.get(below, {}).get("color"):
                 self._widgets[below]["color"].color = color
