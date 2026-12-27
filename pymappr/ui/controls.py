@@ -138,6 +138,11 @@ class ToolItem(Drawn):
         if self._enabled:
             self.command()
 
+    def set_icon(self, icon: str) -> None:
+        if icon != self.icon:
+            self.icon = icon
+            self.redraw()
+
     def set_checked(self, on: bool) -> None:
         if on != self._checked:
             self._checked = on

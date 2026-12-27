@@ -330,6 +330,43 @@ def test_the_inspector_can_be_put_away_and_brought_back(window):
     assert order.index(window.panel) < order.index(window._map_frame)
 
 
+@pytest.mark.parametrize("stored, side", [
+    ({}, "right"), ({"inspector_side": "left"}, "left"),
+    ({"inspector_side": "right"}, "right"), ({"inspector_side": 3}, "right")])
+def test_the_inspector_is_on_the_right_until_left_is_picked(
+        monkeypatch, stored, side):
+    monkeypatch.setattr(projects, "load_settings", lambda: stored)
+    assert projects.inspector_side() == side
+
+
+def test_the_inspector_moves_to_the_side_picked(window):
+    def places():
+        window.root.update_idletasks()
+        return [widget.winfo_x() for widget in
+                (window.panel, window._panel_edge, window._map_frame)]
+
+    def pick(side):
+        window._inspector_side.set(side)
+        window.on_inspector_side()
+
+    panel, edge, area = places()
+    assert area < edge < panel
+    try:
+        pick("left")
+        assert projects.inspector_side() == "left"
+        panel, edge, area = places()
+        assert panel < edge < area
+        assert window.toolbar_row.inspector_item.icon == "inspector-left"
+        window.toggle_inspector()
+        pick("right")                   # while hidden: stays hidden
+        assert not window.panel.winfo_manager()
+        window.toggle_inspector()
+        panel, edge, area = places()
+        assert area < edge < panel
+    finally:
+        pick("right")
+
+
 def test_the_toolbar_follows_matplotlibs_tools(window):
     bar, navigation = window.toolbar_row, window.toolbar
     navigation.pan()

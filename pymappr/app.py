@@ -78,6 +78,8 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
 
         self._appearance_var = tk.StringVar(root, value=theme.appearance())
         self._inspector_shown = tk.BooleanVar(root, value=True)
+        self._inspector_side = tk.StringVar(root,
+                                            value=projects.inspector_side())
         self._menus = build_menus(self)
 
         self.toolbar_row = Toolbar(root, self, self.toolbar)
@@ -176,8 +178,19 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
     def _pack_inspector(self) -> None:
         before = ({"before": self._map_frame}
                   if hasattr(self, "_map_frame") else {})
-        self.panel.pack(side="right", fill="y", **before)
-        self._panel_edge.pack(side="right", fill="y", **before)
+        side = self._inspector_side.get()
+        self.panel.pack(side=side, fill="y", **before)
+        self._panel_edge.pack(side=side, fill="y", **before)
+        self.toolbar_row.set_inspector_side(side)
+
+    def on_inspector_side(self) -> None:
+        """Move the inspector to the side picked in the View menu, and
+        remember it."""
+        side = self._inspector_side.get()
+        projects.set_inspector_side(side)
+        self.toolbar_row.set_inspector_side(side)
+        if self._inspector_shown.get():
+            self._pack_inspector()
 
     def toggle_inspector(self) -> None:
         """Show or hide the panel of settings, giving its room to the

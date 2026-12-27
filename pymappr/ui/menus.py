@@ -160,6 +160,12 @@ class Menus:
         self._add(menu, "Hide Inspector", app.toggle_inspector, "I",
                   shift=True)
         self._inspector_index = menu.index("end")
+        side = tk.Menu(menu, tearoff=0)
+        for value, label in (("left", "Left"), ("right", "Right")):
+            side.add_radiobutton(
+                label=label, value=value, variable=app._inspector_side,
+                command=app.on_inspector_side)
+        menu.add_cascade(label="Inspector Side", menu=side)
         appearance = tk.Menu(menu, tearoff=0)
         for value, label in (("auto", "Automatic"), ("light", "Light"),
                              ("dark", "Dark")):
