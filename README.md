@@ -349,7 +349,8 @@ Map data from [Natural Earth](https://www.naturalearthdata.com/) (public
 domain). The optional Biodiversity & ecoregions overlays (Terrestrial
 ecoregions from [RESOLVE Ecoregions 2017](https://ecoregions.appspot.com/) and
 Biodiversity hotspots from [Conservation International, 2016.1](https://zenodo.org/records/3261807),
-and Marine provinces from [EMODnet Ingestion](https://zenodo.org/records/24752821),
+and Marine provinces from
+[Duke University, EMODnet Ingestion](https://zenodo.org/records/24752821),
 after Longhurst 2006, *Ecological Geography of the Sea*, and Flanders Marine
 Institute 2009, *Longhurst Provinces*, all three CC-BY) are fetched by
 `scripts/fetch_data.py`. If a source is unavailable, that layer is skipped and

@@ -85,6 +85,16 @@ def split_long_edges(shapes):
     return shapes
 
 
+# Time and space O(v): v vertices.
+def _on_the_globe(shapes):
+    """*shapes* with anything past a pole or the date line moved onto it."""
+    import shapely
+
+    return shapely.transform(
+        np.array(shapes, dtype=object),
+        lambda points: np.clip(points, (-180.0, -90.0), (180.0, 90.0)))
+
+
 @dataclass(frozen=True)
 class LayerSpec:
     key: str
@@ -96,6 +106,9 @@ class LayerSpec:
     # single resolution. Zoom 0 shows the whole world; +1 per 2x magnification.
     resolutions: tuple[tuple[float, str], ...] = ()
     label_column: str = "name"
+    # Edges many degrees long, and corners a hair past a pole: on a curved
+    # world map the first are drawn as chords and the second not at all.
+    coarse: bool = False
 
     def directory_for_zoom(self, zoom: float | None) -> str:
         if zoom is None or not self.resolutions:
@@ -199,7 +212,7 @@ LAYER_SPECS = {
                               "polygon"),
     "ecoregions": LayerSpec("ecoregions", "ecoregions_2017", "polygon"),
     "marine_provinces": LayerSpec("marine_provinces", "marine_provinces",
-                                  "polygon"),
+                                  "polygon", coarse=True),
 }
 
 # Layers whose data is fetched from external sources rather than Natural
@@ -526,6 +539,10 @@ class LayerStore:
                                        crs=gdf.crs)
             elif max_lat < 90.0:
                 gdf = gdf.clip(box(-180, -max_lat, 180, max_lat))
+            elif key in LAYER_SPECS and LAYER_SPECS[key].coarse:
+                gdf = gdf.set_geometry(
+                    split_long_edges(_on_the_globe(gdf.geometry)),
+                    crs=gdf.crs)
             self._projected[cache_key] = gdf.to_crs(crs)
         return self._projected[cache_key]
 

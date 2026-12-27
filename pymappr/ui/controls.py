@@ -362,8 +362,8 @@ class ScrollArea(ttk.Frame):
         if self._column:
             self._set_columns(max(event.width // self._column, 1))
 
-    # Time O(k log h), space O(k + c): k widgets, h their height together, c
-    # columns. O(1) while the number of columns stays as it is.
+    # Time O(k log h + c), space O(k + c): k widgets, h their height together,
+    # c columns. O(1) while the number of columns stays as it is.
     def _set_columns(self, count: int) -> None:
         if count == max(len(self._columns), 1):
             return

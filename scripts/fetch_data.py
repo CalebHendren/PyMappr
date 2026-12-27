@@ -3,7 +3,7 @@
 Run once before starting the app from source, and as part of every packaged
 build. The core layers are public domain (naturalearthdata.com); a handful of
 optional biodiversity / ecoregion overlays come from other sources (RESOLVE,
-Conservation International, WWF/TNC - see EXTRA_LAYERS).
+Conservation International, EMODnet Ingestion - see EXTRA_LAYERS).
 Downloads are cached in data/downloads/ so re-runs are cheap; use --force to
 rebuild outputs and --skip-extras to skip the optional overlays.
 
@@ -108,7 +108,7 @@ EXTRA_LAYERS = [
      ("zenodo", "24752821"),
      "Longhurst_world_v4_2010",
      "Longhurst's marine provinces (Longhurst 2006; Flanders Marine "
-     "Institute 2009), from EMODnet Ingestion, CC-BY 4.0"),
+     "Institute 2009), Duke University, EMODnet Ingestion, CC-BY 4.0"),
 ]
 
 _ZIP_MAGIC = b"PK\x03\x04"
