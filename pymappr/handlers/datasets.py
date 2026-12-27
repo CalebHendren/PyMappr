@@ -30,6 +30,22 @@ def _pinned_style(style: PointStyle) -> dict:
     return {"color": style.color, "marker": style.marker, "size": style.size}
 
 
+def point_record(entry: DatasetEntry, row: int) -> str:
+    """The record behind the point in *row* of the dataset's frame: where it
+    comes from, every name column and the coordinates."""
+    dataset = entry.dataset
+    record = dataset.frame.loc[row]
+    lines = [entry.name]
+    if len(dataset.source_rows) == len(dataset.frame):
+        lines.append(f"Row {dataset.source_rows[row]} of the file")
+    lines.append("")
+    lines += [f"{label}: {record[key]}" for label, key
+              in zip(dataset.name_labels, dataset.name_keys)]
+    lines += [f"Longitude: {record['lon']:.10g}",
+              f"Latitude: {record['lat']:.10g}"]
+    return "\n".join(lines)
+
+
 class DatasetsMixin:
     """The datasets and their points."""
 
@@ -278,45 +294,23 @@ class DatasetsMixin:
         options = self._legend_options()
         layout = layout_points(self.entries, options, self._palette(),
                                self._filtered_frame)
-        groups = [(label, style, rows["lon"].to_numpy(),
-                   rows["lat"].to_numpy())
-                  for label, style, rows in layout.groups]
-        # Same order as layout.groups: every dataset's groups, then every
-        # dataset's open groups.
-        records = []
-        for dataset in layout.datasets:
-            records += [self._record_group(dataset.entry, g)
-                        for g in dataset.groups]
-        for dataset in layout.datasets:
-            records += [self._record_group(dataset.entry, g)
-                        for g in dataset.open_groups]
+        # What each drawn point is, for a click on one.
+        self._drawn_rows = [(entry, rows.index) for entry, (_label, _style,
+                            rows) in layout.owned_groups]
         self.renderer.set_points(
-            groups, layout.sections, layout.row_order, options,
-            [layout.open_note] if layout.open_note else None,
-            records=records)
+            [(label, style, rows["lon"].to_numpy(), rows["lat"].to_numpy())
+             for label, style, rows in layout.groups],
+            layout.sections, layout.row_order, options,
+            [layout.open_note] if layout.open_note else None)
         self.renderer.redraw()
         self._warn_marker_load([d.entry for d in layout.datasets], options)
 
-    def _record_group(self, entry: DatasetEntry, group) -> list[str]:
-        """One display string per point of a (label, style, rows) group, in
-        the order the points are drawn."""
-        _label, _style, rows = group
-        return [self._row_record(entry, index) for index in rows.index]
-
-    def _row_record(self, entry: DatasetEntry, index) -> str:
-        """A point's source record as a multi-line string."""
-        frame = entry.dataset.frame
-        lines = []
-        for label, key in zip(entry.dataset.name_labels,
-                              entry.dataset.name_keys):
-            if key in frame.columns:
-                lines.append(f"{label}: {frame.at[index, key]}")
-        lines.append(f"Longitude: {frame.at[index, 'lon']:g}")
-        lines.append(f"Latitude: {frame.at[index, 'lat']:g}")
-        rows = entry.dataset.source_rows
-        where = (f" (source row {rows[index]})" if len(rows) == len(frame)
-                 else "")
-        return f"{entry.name}{where}\n" + "\n".join(lines)
+    def on_point_click(self, group: int, row: int) -> None:
+        """A point on the map was clicked: show the record behind it."""
+        entry, index = self._drawn_rows[group]
+        messagebox.showinfo("Point Record",
+                            point_record(entry, index[row]),
+                            parent=self.root)
 
     def _warn_marker_load(self, visible: list[DatasetEntry],
                           options: LegendOptions) -> None:

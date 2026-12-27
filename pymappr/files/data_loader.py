@@ -103,19 +103,11 @@ def read_table(path: str, headers: bool = True,
     else:
         encoding = _text_encoding(path)
         # .tsv is tab separated and .csv comma or semicolon separated; for
-        # anything else (e.g. .txt) sniff the delimiter from the file.
+        # anything else (e.g. .txt) the first row says.
         sep = "\t" if ext == ".tsv" else (
             _csv_delimiter(path, encoding) if ext == ".csv"
             else _text_delimiter(path, encoding))
-        text = _normalized_delimited_text(path, encoding, sep)
-        # index_col=False: a delimiter at the end of every data row must not
-        # make pandas take the first column for row names, which would move
-        # every value one column to the left.
-        frame = pd.read_csv(io.StringIO(text), sep=sep, header=header,
-                            index_col=False,
-                            engine=None if sep else "python",
-                            dtype=str, keep_default_na=False,
-                            skipinitialspace=True)
+        frame = _read_delimited(path, sep, header, encoding)
     if not headers:
         frame.columns = [f"Column {i + 1}" for i in range(len(frame.columns))]
     else:
@@ -169,79 +161,122 @@ def _text_encoding(path: str) -> str:
     return "utf-8" if good > bad else "cp1252"
 
 
+def _first_rows(path: str, encoding: str, count: int) -> list[str]:
+    """The first *count* lines with anything on them, quoted text left out."""
+    rows: list[str] = []
+    with open(path, encoding=encoding, errors="replace") as handle:
+        for line in handle:
+            if line.strip():
+                rows.append(re.sub(r'"[^"]*"', "", line).strip("\r\n"))
+                if len(rows) == count:
+                    break
+    return rows
+
+
 def _csv_delimiter(path: str, encoding: str) -> str:
     """Comma or semicolon. Excel writes "CSV" with semicolons where the
     comma is the decimal mark, so a first row of ``A;12,5;45,2`` has as
     many commas as semicolons."""
-    with open(path, encoding=encoding, errors="replace") as handle:
-        first = next((line for line in handle if line.strip()), "")
-    bare = re.sub(r'"[^"]*"', "", first)
+    bare = "".join(_first_rows(path, encoding, 1))
     semicolons = bare.count(";")
     return ";" if semicolons and semicolons >= bare.count(",") else ","
 
 
 def _text_delimiter(path: str, encoding: str) -> str:
-    """The delimiter of a free-form text file, sniffed from the allowed set
-    only, so a single letter in a one-column file is never read as a
-    separator ("Name" read as columns "Na" and "e")."""
-    with open(path, encoding=encoding, errors="replace") as handle:
-        return _sniff_delimiter(handle.read(65536))
+    """What separates the columns of a text file of no particular format:
+    the tab, bar, semicolon or comma its first row has the most of, else
+    spaces, else a comma for a file of one column.
 
-
-def _sniff_delimiter(sample: str) -> str:
-    """Comma, semicolon, tab, bar or space, as sniffed from *sample*. The
-    first line alone decides when the rows disagree (one row with a
-    trailing separator), and a comma when nothing reads as a delimiter."""
-    first = next((line for line in sample.splitlines() if line.strip()), "")
-    for text in (sample, first):
-        try:
-            return csv.Sniffer().sniff(text, delimiters=",;\t| ").delimiter
-        except csv.Error:
-            pass
+    Spaces separate columns only when the first row names both coordinates,
+    over as many values, or one of the first two holds a pair of them: a list of names ("Homo
+    sapiens") has spaces too.
+    """
+    rows = _first_rows(path, encoding, 2)
+    if not rows:
+        return ","
+    # On a tie the earlier one wins: "A;12,5;45,2" has decimal commas.
+    best = max("\t|;,", key=rows[0].count)
+    if best in rows[0]:
+        return best
+    names = rows[0].split()
+    if (_match(names, _LON_HINTS) and _match(names, _LAT_HINTS)
+            and len(rows[-1].split()) == len(names)):
+        return " "
+    if any(sum(map(_is_coordinate, row.split())) >= 2 for row in rows):
+        return " "
     return ","
 
 
-def _normalized_delimited_text(path: str, encoding: str,
-                               sep: str | None) -> str:
-    """The file's text with each record's trailing empty fields dropped, so
-    a trailing separator on one row cannot stop the whole file (pandas'
-    "Expected N fields in line M, saw N+1"). The delimiter is sniffed the
-    same way as for .txt files when *sep* is None.
+def _is_coordinate(text: str) -> bool:
+    for parse in (parse_longitude, parse_latitude):
+        try:
+            parse(text)
+            return True
+        except ValueError:
+            pass
+    return False
 
-    Fields are only dropped down to the first record's width, so an empty
-    last header keeps its column and a row of bare delimiters (",,") stays
-    a row, which keeps the row count _text_row_lines relies on.
-    """
-    with open(path, encoding=encoding, errors="replace",
-              newline="") as handle:
-        text = handle.read()
-    delimiter = sep if sep is not None else _sniff_delimiter(text[:65536])
-    # skipinitialspace like read_csv, so a quoted field after a space is
-    # split into records the same way pandas will.
-    rows = list(csv.reader(io.StringIO(text), delimiter=delimiter,
-                           skipinitialspace=True))
-    if rows and all(len(row) == len(rows[0]) for row in rows):
-        return text  # already regular: read it exactly as before
 
-    def blank(row):
-        return len(row) < 2 and not (row and row[0].strip())
+def _read_delimited(path: str, sep: str, header: int | None,
+                    encoding: str) -> pd.DataFrame:
+    # index_col=False: a delimiter at the end of every data row must not
+    # make pandas take the first column for row names, which would move
+    # every value one column to the left.
+    # Any run of spaces is one separator, and a line of them is a blank one.
+    options = dict(sep=r"\s+" if sep == " " else sep, header=header,
+                   index_col=False, dtype=str, keep_default_na=False,
+                   skipinitialspace=True)
+    try:
+        return pd.read_csv(path, encoding=encoding, encoding_errors="replace",
+                           **options)
+    except pd.errors.ParserError:
+        text = _without_extra_separators(path, sep, encoding)
+        if text is None:
+            raise
+        return pd.read_csv(io.StringIO(text), **options)
 
-    width = next((len(row) for row in rows if not blank(row)), 1)
+
+def _without_extra_separators(path: str, sep: str,
+                              encoding: str) -> str | None:
+    """The file with the empty fields past its first row's width taken off,
+    for one that pandas refuses over a separator too many at the end of
+    some row. None when a row has real values out there, or the file
+    cannot be split at all: then pandas' own message is the one to show.
+
+    strict: a quote that is never closed is such a file. Without it the
+    reader takes all the rest of the file for one value."""
+    try:
+        with open(path, encoding=encoding, errors="replace",
+                  newline="") as handle:
+            rows = [row for row in csv.reader(handle, delimiter=sep,
+                                              skipinitialspace=True,
+                                              strict=True)
+                    if not _is_blank_line(row, sep)]
+    except csv.Error:
+        return None
+    if not rows:
+        return None
+    width = len(rows[0])
+    if any(value.strip() for row in rows for value in row[width:]):
+        return None
     buffer = io.StringIO()
-    writer = csv.writer(buffer, delimiter=delimiter, lineterminator="\n")
-    for row in rows:
-        if blank(row):
-            # A blank or whitespace-only line stays blank, as read_csv and
-            # _text_row_lines skip it.
-            buffer.write("\n")
-            continue
-        while len(row) > width and row[-1] == "":
-            row.pop()
-        writer.writerow(row)
+    csv.writer(buffer, delimiter=sep, quoting=csv.QUOTE_ALL,
+               lineterminator="\n").writerows(row[:width] for row in rows)
     return buffer.getvalue()
 
 
-def _text_row_lines(path: str, sep: str | None, headers: bool,
+def _is_blank(row: list[str]) -> bool:
+    """Whether read_csv skips this row: an empty or whitespace-only line,
+    but not one of bare delimiters (",,")."""
+    return len(row) < 2 and not (row and row[0].strip())
+
+
+def _is_blank_line(row: list[str], sep: str) -> bool:
+    """:func:`_is_blank`, where spaces may be the delimiters."""
+    return not any(row) if sep == " " else _is_blank(row)
+
+
+def _text_row_lines(path: str, sep: str, headers: bool,
                     rows: int, encoding: str) -> list[int] | None:
     """The 1-based file line each data row of a delimited file starts on.
 
@@ -253,16 +288,11 @@ def _text_row_lines(path: str, sep: str | None, headers: bool,
     try:
         with open(path, encoding=encoding, errors="replace",
                   newline="") as handle:
-            if sep is None:
-                sep = csv.Sniffer().sniff(handle.read(65536)).delimiter
-                handle.seek(0)
             reader = csv.reader(handle, delimiter=sep,
                                 skipinitialspace=True)
             starts, line = [], 0
             for record in reader:
-                # Like read_csv, skip empty and whitespace-only lines but
-                # keep lines of bare delimiters (",,").
-                if len(record) > 1 or (record and record[0].strip()):
+                if not _is_blank_line(record, sep):
                     starts.append(line + 1)
                 line = reader.line_num
     except (OSError, csv.Error):

@@ -127,31 +127,6 @@ def extract_archive(zip_path, folder, wanted):
     return folder
 
 
-def close_rings(geometry):
-    """Close any open ring (first point repeated), which GEOS refuses to use.
-
-    Natural Earth is clean, but a downloaded file with a broken ring would
-    otherwise stop the whole map; closing rings here keeps it drawing."""
-    kind = getattr(geometry, "geom_type", None)
-    if kind == "Polygon":
-        if all(r.is_closed for r in (geometry.exterior, *geometry.interiors)):
-            return geometry
-        from shapely.geometry import Polygon
-
-        rings = []
-        for ring in (geometry.exterior, *geometry.interiors):
-            coords = list(ring.coords)
-            if coords and coords[0] != coords[-1]:
-                coords.append(coords[0])
-            rings.append(coords)
-        return Polygon(rings[0], rings[1:])
-    if kind == "MultiPolygon":
-        from shapely.geometry import MultiPolygon
-
-        return MultiPolygon([close_rings(p) for p in geometry.geoms])
-    return geometry
-
-
 def load_natural_earth(name, category, scale, member=None):
     """Load a Natural Earth vector layer, downloading it if needed."""
     zip_path = download_archive(scale, category, name)
@@ -159,7 +134,6 @@ def load_natural_earth(name, category, scale, member=None):
     shp = f"{member or stem}.shp"
     folder = extract_archive(zip_path, zip_path.parent / stem, shp)
     gdf = gpd.read_file(folder / shp)
-    gdf["geometry"] = gdf.geometry.map(close_rings)
     gdf.columns = [c.lower() for c in gdf.columns]
     return gdf
 
@@ -908,11 +882,24 @@ def ground_distance(x0, y0, x1, y1):
     projected CRS, and a projected metre is not a ground metre anyway - so
     this measures from lon/lat, which is right for every projection.
     """
-    lons, lats = proj_inverse(np.array([x0, x1]), np.array([y0, y1]))
-    lons = np.asarray(lons, dtype=float)
-    lats = np.asarray(lats, dtype=float)
+    xs, ys = np.array([x0, x1], float), np.array([y0, y1], float)
+    left, right = PROJ["bounds"][:2]
+    world_w = right - left
+    if not PROJ["hemisphere"] and PROJ["lon_halfspan"] >= 180.0:
+        # The same place on the first copy of the world.
+        xs = left + (xs - left) % world_w
+    lons, lats = (np.asarray(v, dtype=float) for v in proj_inverse(xs, ys))
     if not np.isfinite(lons).all() or not np.isfinite(lats).all():
         return float("nan")
+    # Outside the outline of Winkel Tripel or Natural Earth, PROJ answers with
+    # some other place, which does not project back to the point (nor to its
+    # twin on the opposite edge, the same meridian).
+    if MAP_CRS is not None:
+        back_x, back_y = _transformer().transform(lons, lats)
+        turns = np.round((back_x - xs) / world_w)
+        off = np.hypot(back_x - xs - turns * world_w, back_y - ys)
+        if not (off < world_w * 1e-4).all():
+            return float("nan")
     _, _, metres = _geod().inv(lons[0], lats[0], lons[1], lats[1])
     return abs(float(metres))
 
@@ -1312,9 +1299,9 @@ def load_points(spec):
             df = pd.read_csv(path, **as_text)
     lon = find_column(df, spec["lon_col"], LON_HINTS, "longitude")
     lat = find_column(df, spec["lat_col"], LAT_HINTS, "latitude")
-    df["_lon"] = pd.to_numeric(df[lon], errors="coerce")
-    df["_lat"] = pd.to_numeric(df[lat], errors="coerce")
-    bad = df["_lon"].isna() | df["_lat"].isna()
+    df["_map_lon"] = pd.to_numeric(df[lon], errors="coerce")
+    df["_map_lat"] = pd.to_numeric(df[lat], errors="coerce")
+    bad = df["_map_lon"].isna() | df["_map_lat"].isna()
     if bad.any():
         print(f"  {spec['name']}: skipped {int(bad.sum())} row(s) without "
               "numeric coordinates")
@@ -1384,7 +1371,7 @@ def dataset_groups(spec, opened=False):
     df = load_points(spec)
     groups = point_groups(df, spec)
     marked = open_rows(df, spec)
-    lons, lats = df["_lon"].to_numpy(), df["_lat"].to_numpy()
+    lons, lats = df["_map_lon"].to_numpy(), df["_map_lat"].to_numpy()
     styles = spec["styles"]
     order = list(dict.fromkeys(list(styles) + sorted(set(groups))))
     for group in order:

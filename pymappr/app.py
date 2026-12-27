@@ -128,7 +128,7 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
         # Spinning the globe re-centres the projection; keep the panel's
         # centre controls in step with the drag.
         self.renderer.set_globe_rotate_callback(self.on_globe_rotated)
-        self.renderer.set_point_pick_callback(self._on_point_picked)
+        self.renderer.set_point_click_callback(self.on_point_click)
         theme.dress(root)
         self._size_window()
         self._match_map_to_theme()
@@ -275,10 +275,6 @@ class PyMapprApp(ProjectFilesMixin, StateMixin, DatasetsMixin, PresetsMixin,
         answer: list[bool] = []
         threading.Thread(target=ask, daemon=True).start()
         self.root.after(50, collect)
-
-    def _on_point_picked(self, record: str) -> None:
-        """Show the source record of the clicked point."""
-        messagebox.showinfo("Point record", record, parent=self.root)
 
     # ---------------------------------------------------------------- about
 

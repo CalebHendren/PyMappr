@@ -34,10 +34,8 @@ class PointsMixin:
         self._point_groups: list[tuple[str, PointStyle, np.ndarray,
                                        np.ndarray]] = []
         self._point_artists: list = []
-        # One list of record strings per point group, aligned with its
-        # lons/lats; a click on a point hands its record to the callback.
-        self._point_records: list = []
-        self._point_pick_callback = None
+        # Called with the group and the row in it of a point clicked on.
+        self._on_point_click = None
         # Every legend setting lives in one options object; see
         # pymappr.styling.legend.LegendOptions. Weight/style are derived from
         # its bold/italic flags at draw time, and underline is stroked on each
@@ -69,17 +67,14 @@ class PointsMixin:
 
     def set_points(self, groups, sections: list | None,
                    row_order: list[str] | None,
-                   options: LegendOptions, notes: list | None = None,
-                   records=None) -> None:
+                   options: LegendOptions, notes: list | None = None) -> None:
         """Install the point groups and everything about the legend that
         describes them at once, so the legend is built once rather than once
         per setter. When the points themselves are unchanged - a legend
         setting changed - they are left as drawn.
 
         *notes* are (label, style) rows closing the legend that belong to no
-        group, such as what open symbols mark. *records*, one list per
-        group, holds a display string per point for click inspection."""
-        self._point_records = list(records) if records is not None else []
+        group, such as what open symbols mark."""
         self._legend_notes = list(notes or [])
         groups = self._as_groups(groups)
         unchanged = (len(groups) == len(self._point_groups) and all(
@@ -97,10 +92,36 @@ class PointsMixin:
         else:
             self._rebuild_points()
 
-    def set_point_pick_callback(self, callback) -> None:
-        """Register *callback(record)*, invoked with the record string of
-        a data point the user clicks."""
-        self._point_pick_callback = callback
+    def set_point_click_callback(self, callback) -> None:
+        """Register *callback(group, row)*, called when a point is clicked:
+        which of the groups given to :meth:`set_points`, and which point in
+        it."""
+        self._on_point_click = callback
+
+    def _point_under(self, event) -> tuple[int, int] | None:
+        """(group, row) of the point at the cursor: the one on top of those
+        it is inside, else the nearest within a few pixels."""
+        near = []
+        for group, artist in enumerate(self._point_artists):
+            reach = artist.get_pickradius()
+            artist.set_pickradius(0)
+            inside = artist.contains(event)[1].get("ind", ())
+            artist.set_pickradius(reach)
+            around = artist.contains(event)[1].get("ind", ())
+            if not len(around):
+                continue
+            centres = artist.get_offset_transform().transform(
+                artist.get_offsets()[around])
+            away = np.hypot(centres[:, 0] - event.x, centres[:, 1] - event.y)
+            # Each copy of the world repeats the group's points.
+            count = len(self._point_groups[group][2])
+            near += [(index in inside, 0.0 if index in inside else -distance,
+                      group, int(index), int(index) % count)
+                     for index, distance in zip(around, away)]
+        if not near:
+            return None
+        _inside, _nearness, group, _index, row = max(near)
+        return group, row
 
     @staticmethod
     def _as_groups(groups) -> list:
@@ -170,8 +191,7 @@ class PointsMixin:
         if self._point_groups:
             offsets = self._offsets()
             with self._preserving_view():
-                for gi, (label, style, lons, lats) in enumerate(
-                        self._point_groups):
+                for label, style, lons, lats in self._point_groups:
                     xs, ys = self.proj.forward(lons, lats)
                     xs = np.concatenate([xs + off for off in offsets])
                     ys = np.tile(ys, len(offsets))
@@ -180,11 +200,7 @@ class PointsMixin:
                         xs, ys, s=style.size, c=face,
                         marker=style.mpl_marker, zorder=Z_POINTS,
                         edgecolors=edge, linewidths=lw,
-                        alpha=self._point_alpha, label=label, picker=True))
-                    # Wrap copies repeat the group; picks index it modulo.
-                    self._point_artists[-1]._pym_records = (
-                        self._point_records[gi]
-                        if gi < len(self._point_records) else [])
+                        alpha=self._point_alpha, label=label))
         self._update_legend()
         self._points_version += 1
         self._refresh_inset()

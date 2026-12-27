@@ -178,9 +178,9 @@ load_points <- function(spec) {
   }
   lon <- find_column(df, spec$lon_col, LON_HINTS, "longitude")
   lat <- find_column(df, spec$lat_col, LAT_HINTS, "latitude")
-  df$`_lon` <- suppressWarnings(as.numeric(df[[lon]]))
-  df$`_lat` <- suppressWarnings(as.numeric(df[[lat]]))
-  bad <- is.na(df$`_lon`) | is.na(df$`_lat`)
+  df$`_map_lon` <- suppressWarnings(as.numeric(df[[lon]]))
+  df$`_map_lat` <- suppressWarnings(as.numeric(df[[lat]]))
+  bad <- is.na(df$`_map_lon`) | is.na(df$`_map_lat`)
   if (any(bad)) {
     message("  ", spec$name, ": skipped ", sum(bad),
             " row(s) without numeric coordinates")
@@ -239,7 +239,7 @@ load_all_points <- function() {
       marked <- df[[spec$open_col]] %in% spec$open_values
       keys[marked] <- paste0(keys[marked], OPEN_KEY_SUFFIX)
     }
-    data.frame(lon = df$`_lon`, lat = df$`_lat`, key = unname(keys))
+    data.frame(lon = df$`_map_lon`, lat = df$`_map_lat`, key = unname(keys))
   })
   merged <- do.call(rbind, frames)
   sf::st_as_sf(merged, coords = c("lon", "lat"), crs = "EPSG:4326")
@@ -284,7 +284,8 @@ pole_cap_coords <- function(lon0, lat0, radius, north) {
   }
   top <- if (north) 90 else -90
   rbind(cbind(lons, boundary * 180 / pi),
-        c(lon0 + 180, top), c(lon0 - 180, top))
+        c(lon0 + 180, top), c(lon0 - 180, top),
+        c(lons[1], boundary[1] * 180 / pi))
 }
 
 cap_polygon <- function(lon0, lat0, radius) {
@@ -742,6 +743,12 @@ span_metres <- function(fx0, fx1, fy) {
   # the map, as a corner of a Robinson or orthographic view is.
   a <- axes_to_data(fx0, fy)
   b <- axes_to_data(fx1, fy)
+  world_w <- diff(PROJ_X)
+  if (!HEMISPHERE && LON_HALFSPAN >= 180) {
+    # The same place on the first copy of the world.
+    a[1] <- PROJ_X[1] + (a[1] - PROJ_X[1]) %% world_w
+    b[1] <- PROJ_X[1] + (b[1] - PROJ_X[1]) %% world_w
+  }
   pts <- try(sf::st_sfc(sf::st_point(a), sf::st_point(b), crs = view_crs()),
              silent = TRUE)
   if (inherits(pts, "try-error")) return(NA_real_)
@@ -749,6 +756,15 @@ span_metres <- function(fx0, fx1, fy) {
   if (inherits(geo, "try-error")) return(NA_real_)
   coords <- sf::st_coordinates(geo)
   if (any(!is.finite(coords))) return(NA_real_)
+  # Outside the outline of Winkel Tripel or Natural Earth, PROJ answers with
+  # some other place, which does not project back to the point (nor to its
+  # twin on the opposite edge, the same meridian).
+  back <- try(sf::st_coordinates(sf::st_transform(geo, view_crs())),
+              silent = TRUE)
+  if (inherits(back, "try-error")) return(NA_real_)
+  off <- back[, 1:2] - rbind(a, b)
+  off[, 1] <- off[, 1] - round(off[, 1] / world_w) * world_w
+  if (any(!is.finite(off)) || any(abs(off) > world_w * 1e-4)) return(NA_real_)
   d <- try(as.numeric(sf::st_distance(geo)[1, 2]), silent = TRUE)
   if (inherits(d, "try-error") || !is.finite(d)) return(NA_real_)
   d

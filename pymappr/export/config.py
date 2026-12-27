@@ -312,12 +312,10 @@ def build_config(state: dict, entries, project_name: str = "map",
         margins = saved_margins or margins
     view, zoom = _view_and_zoom(state, base_size, margins)
     if saved_margins is not None:
-        # A print-width export: the saved image is base_size exactly and its
-        # axes box the margins describe. The map keeps its on-screen box
-        # shape there (a whole world is stretched, not squared), so the
-        # height is the saved height, not the view aspect.
-        figsize = (round(float(base_size[0]), 3),
-                   round(float(base_size[1]), 3))
+        # The saved image's own size. A whole world fills its box rather than
+        # keep map units square, so the view does not give the height.
+        figsize = (round(float(base_size[0]), 6),
+                   round(float(base_size[1]), 6))
     else:
         # Square map units: derive the figure height from the view aspect so
         # the exported geometry matches the app canvas (whose extent was

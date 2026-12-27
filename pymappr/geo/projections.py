@@ -19,7 +19,9 @@ PROJECTION_DEFS = {
     "Robinson": ("+proj=robin +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
     "Mollweide": ("+proj=moll +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
     "Natural Earth": ("+proj=natearth +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
-    "Winkel Tripel": ("+proj=wintri +lat_1=50.4597762522 +lon_0=0 +datum=WGS84 +units=m +no_defs", 90.0),
+    # The standard parallel is Winkel's own, acos(2 / pi); PROJ takes 0.
+    "Winkel Tripel": ("+proj=wintri +lat_1=50.4597762522 +lon_0=0 "
+                      "+datum=WGS84 +units=m +no_defs", 90.0),
 }
 
 
@@ -310,11 +312,23 @@ class Projection:
         Returns NaN when either endpoint has no lon/lat - off the globe's
         visible disk, say - which callers must treat as "cannot measure here".
         """
-        lons, lats = self.inverse(np.array([x0, x1]), np.array([y0, y1]))
-        lons = np.asarray(lons, dtype=float)
-        lats = np.asarray(lats, dtype=float)
+        xs, ys = np.array([x0, x1], float), np.array([y0, y1], float)
+        if self.repeats:  # the same place on the first copy of the world
+            xs = self.bounds[0] + (xs - self.bounds[0]) % self.world_width
+        lons, lats = (np.asarray(v, dtype=float)
+                      for v in self.inverse(xs, ys))
         if not np.isfinite(lons).all() or not np.isfinite(lats).all():
             return float("nan")
+        # Outside the outline of Winkel Tripel or Natural Earth, PROJ answers
+        # with some other place, which does not project back to the point
+        # (nor to its twin on the opposite edge, the same meridian).
+        if self.crs is not None:
+            back_x, back_y = _transformer(self.crs).transform(lons, lats)
+            turns = np.round((back_x - xs) / self.world_width)
+            off = np.hypot(back_x - xs - turns * self.world_width,
+                           back_y - ys)
+            if not (off < self.world_width * 1e-4).all():
+                return float("nan")
         _, _, metres = _geod().inv(lons[0], lats[0], lons[1], lats[1])
         return abs(float(metres))
 

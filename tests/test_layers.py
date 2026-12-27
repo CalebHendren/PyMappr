@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import importlib.util
+import struct
 from pathlib import Path
 
+import geopandas
+import pytest
+
 from pymappr.geo.layers import (BATHYMETRY_STEPS, DERIVED, LAYER_SPECS,
-                                OPTIONAL_LAYERS, BoundedCache)
+                                OPTIONAL_LAYERS, BoundedCache, LayerStore)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -79,3 +83,34 @@ def test_bounded_cache_forgets_the_least_recently_used_entry():
     assert cache["a"] == 1          # "a" is now the most recently used
     cache["c"] = 3
     assert list(cache) == ["a", "c"]
+
+
+def test_an_open_ring_in_a_shapefile_is_closed(tmp_path):
+    """The biodiversity hotspots have one; it used to stop the layer."""
+    corners = [(0, 0), (0, 10), (10, 10), (10, 0)]     # not back to (0, 0)
+    points = b"".join(struct.pack("<2d", *corner) for corner in corners)
+    box = struct.pack("<4d", 0, 0, 10, 10)
+    record = (struct.pack("<i", 5) + box
+              + struct.pack("<3i", 1, len(corners), 0) + points)
+
+    def header(content: int) -> bytes:
+        return (struct.pack(">7i", 9994, 0, 0, 0, 0, 0, (100 + content) // 2)
+                + struct.pack("<2i", 1000, 5) + box + bytes(32))
+
+    folder = tmp_path / "shapes" / "open"
+    folder.mkdir(parents=True)
+    words = len(record) // 2
+    (folder / "open.shp").write_bytes(
+        header(8 + len(record)) + struct.pack(">2i", 1, words) + record)
+    (folder / "open.shx").write_bytes(
+        header(8) + struct.pack(">2i", 50, words))
+    with pytest.raises(Exception, match="closed linestring"):
+        geopandas.read_file(folder / "open.shp")
+    frame = LayerStore(tmp_path)._read_shapefile(folder / "open.shp")
+    assert frame.geometry[0].area == 100
+
+
+def test_packages_leave_out_the_layer_that_may_not_be_passed_on():
+    spec = (REPO_ROOT / "packaging" / "pymappr.spec").read_text("utf-8")
+    assert 'NOT_REDISTRIBUTED = {"marine_ecoregions"}' in spec
+    assert 'str(DATA_DIR / "shapes"), ' not in spec     # not all of them

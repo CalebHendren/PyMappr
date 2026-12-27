@@ -50,6 +50,4 @@ class MapRenderer(ViewMixin, LayersMixin, OverlaysMixin, LabelsMixin,
             # has no underline property, so a stroke is drawn under each
             # flagged label using the live renderer (fires on save too).
             self.fig.canvas.mpl_connect("draw_event", self._on_draw)
-            # A click on a data point shows its source record.
-            self.fig.canvas.mpl_connect("pick_event", self._on_pick_event)
         self._sync_navigation()
