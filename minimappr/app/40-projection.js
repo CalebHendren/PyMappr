@@ -64,13 +64,22 @@ function boxSample(lo0,lo1,la0,la1){
   for(let y=la0;y<=la1;y+=step){ pts.push([lo0,y]); pts.push([lo1,y]); }
   return {type:"MultiPoint", coordinates:pts};
 }
+// The region the map is fitted to. A conic map cannot reach the pole its cone
+// opens towards, which lies infinitely far away, so a region that takes that
+// pole in (the world, Antarctica) gives way to the projection's own.
+function shownExtent(){
+  const pd=currentProjDef(), [,,la0,la1]=CONTINENT_EXTENTS[opts.extent];
+  if(!pd.lambert || pd.azimuthal) return opts.extent;
+  const north=CONTINENT_EXTENTS[pd.region][3]>-CONTINENT_EXTENTS[pd.region][2];
+  return (north ? la0<=-90 : la1>=90) ? pd.region : opts.extent;
+}
 // Object used only for fitExtent (path bounds are winding-independent, so a
 // densified lon/lat rectangle is safe here even at full width).
 function fitObject(){
   const pd=currentProjDef();
   if(pd.globe) return {type:"Sphere"};
   const ml=pd.maxLat;
-  let [lo0,lo1,la0,la1] = CONTINENT_EXTENTS[opts.extent];
+  let [lo0,lo1,la0,la1] = CONTINENT_EXTENTS[shownExtent()];
   la0=Math.max(la0,-ml); la1=Math.min(la1,ml);
   return boxSample(lo0,lo1,la0,la1);
 }
@@ -116,6 +125,21 @@ function orientProjection(p, pd){
   }
   return p;
 }
+// The zoom is kept in screen pixels, which mean another place once the frame
+// or the scale changes (a resized window, a bar that opens, a reload in a
+// smaller window). `viewFit` is the unzoomed fit the zoom was made on; when
+// `fit` differs from it, the pan is moved so the middle of the frame stays
+// where it was. Scaling and shifting is all a new fit does to a projected
+// point, so this is exact, as long as `of`, the projection it is a fit of, is
+// the same: turning it to another centre is a change of map, not of window.
+let viewFit=null;
+function keepViewCentre(fit){
+  const was=viewFit; viewFit=fit;
+  if(!was || was.of!==fit.of || !isZoomed()) return;
+  if(["s","tx","ty","cx","cy"].every(key=>was[key]===fit[key])) return;
+  const k=view.k, moved=(c,oldT,oldC,newT,pan)=>c-k*(newT+fit.s*((oldC-pan)/k-oldT)/was.s);
+  view={k, x:moved(fit.cx, was.tx, was.cx, fit.tx, view.x), y:moved(fit.cy, was.ty, was.cy, fit.ty, view.y)};
+}
 function buildProjection(W,H){
   const pd=currentProjDef();
   const p=orientProjection(pd.make(), pd);
@@ -127,8 +151,11 @@ function buildProjection(W,H){
   // Zoom and pan: scaling the scale and the translate by k is exact for d3
   // projections, centre included, since a projected point is
   // translate + scale * (raw - raw centre).
+  const [tx,ty]=p.translate(), [[rx0,ry0],[rx1,ry1]]=rect;
+  keepViewCentre({s:p.scale(), tx, ty, cx:(rx0+rx1)/2, cy:(ry0+ry1)/2,
+    of:JSON.stringify([opts.projection, shownExtent(), opts.centerLon, opts.centerLat])});
+  frameRect=rect; clampView();
   if(isZoomed()){
-    const [tx,ty]=p.translate();
     p.scale(p.scale()*view.k).translate([tx*view.k+view.x, ty*view.k+view.y]);
   }
   // Clip paths to the frame, so a zoomed map (and its export) carries only

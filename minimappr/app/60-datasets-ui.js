@@ -100,8 +100,10 @@ function placeAt(clientX, clientY){
   const px=clientX-r.left, py=clientY-r.top;
   const [[x0,y0],[x1,y1]]=frameRect;
   if(px<x0 || px>x1 || py<y0 || py>y1) return;   // outside the map frame
-  const ll=currentProjection.invert([px,py]);
-  if(!ll || !isFinite(ll[0]) || !isFinite(ll[1])) return;
+  // Off the map - beside a round world, off the globe's disk - there is no
+  // place to put a point, though invert may still answer with one.
+  const ll=screenLonLat(currentProjection, px, py);
+  if(!ll) return;
   let [lon,lat]=ll;
   if(lon< -180||lon>180||lat< -90||lat>90) return;
   if(currentProjDef().globe &&
@@ -121,8 +123,10 @@ function pointsFromMapping(parsed, mapping){
   const labelCol = columns.find(c=>mapping[c]==="label");
   const lonCol = columns.find(c=>mapping[c]==="lon");
   const latCol = columns.find(c=>mapping[c]==="lat");
-  // Problems name the row as the file numbers it, header row included.
+  // Problems name the row by its line in the file, or by position when the
+  // table did not come from text, header row included.
   const first = parsed.headers===false ? 1 : 2;
+  const rowNumber = i=>parsed.lines ? parsed.lines[i] : i+first;
   const out=[], skipped=[];
   rows.forEach((row,i)=>{
     try{
@@ -130,7 +134,7 @@ function pointsFromMapping(parsed, mapping){
       const lat=parseCoordinate(row[latCol], "latitude");
       const attr={}; attrCols.forEach(c=>attr[c]=row[c]);
       out.push({lon,lat,label:labelCol?row[labelCol]:null,_attr:attr});
-    }catch(e){ skipped.push(`row ${i+first}: ${e.message}`); }
+    }catch(e){ skipped.push(`row ${rowNumber(i)}: ${e.message}`); }
   });
   return {points:out, attrCols, skipped};
 }
@@ -165,7 +169,7 @@ function renderDatasetList(){
         <span class="nm">${escapeHtml(ds.name)}</span>
         <span class="ct">${ds.rows.length}</span>`;
       row.querySelector(".vis").addEventListener("click",e=>{ e.stopPropagation();
-        ds.visible=e.target.checked; render(); });
+        ds.visible=e.target.checked; refreshRows(); render(); });   // later datasets' colours move up
       row.addEventListener("click",()=>selectDataset(ds.id, false));
       row.addEventListener("keydown",e=>{
         if(e.target!==row) return;            // the visibility checkbox keeps its own keys
@@ -199,8 +203,10 @@ function escapeHtml(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":
 // table it was created from (kept in ._import so every original column and
 // value survives a round-trip); fall back to rebuilding one from the parsed
 // points if that is missing (e.g. an older saved project).
+// Quoted for the other delimiters too, so none of them can be taken for the
+// table's when it is read back.
 function csvCell(v){ v = v==null ? "" : String(v);
-  return /[",\n\r]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
+  return /[",;\t\n\r]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
 function parsedToCsv(parsed){
   const cols=parsed.columns;
   const lines=[cols.map(csvCell).join(",")];
@@ -287,18 +293,18 @@ function legendRowsFor(ds){
   }
   if(res.nested){
     const kidsOf=childrenByOwner(res), rows=[];
-    for(const [cv,color] of Object.entries(res.colorMap)){
+    for(const [cv,color] of res.colorMap){
       rows.push({key:rowKey("color",cv), value:cv, depth:0,
                  style:{color,marker:"Circle",size:ds.base.size}});
       rows.push(...inManualOrder(ds, (kidsOf.get(cv)||[]).map(sv=>
         ({key:rowKey("pair",cv,sv), value:sv, depth:1,
-          style:{color,marker:res.symbolMap[sv],size:ds.base.size}}))));
+          style:{color:headingColor(ds,cv,color),marker:res.symbolMap.get(sv),size:ds.base.size}}))));
     }
     return inManualOrder(ds, rows, true);
   }
-  return inManualOrder(ds, Object.entries(res.colorMap).map(([cv,color])=>
+  return inManualOrder(ds, [...res.colorMap].map(([cv,color])=>
       ({key:rowKey("color",cv), value:cv, depth:0, style:{color,marker:"Circle",size:ds.base.size}})))
-    .concat(inManualOrder(ds, Object.entries(res.symbolMap).map(([sv,marker])=>
+    .concat(inManualOrder(ds, [...res.symbolMap].map(([sv,marker])=>
       ({key:rowKey("symbol",sv), value:sv, depth:0,
         style:{color:opts.legSymbolColor,marker,size:ds.base.size}}))));
 }
@@ -320,6 +326,9 @@ function rowBlocks(rows){
   return blocks;
 }
 
+// Redraw the selected dataset's rows after a change to what they are made of
+// or start from; left stale, they would restyle rows the legend no longer has.
+function refreshRows(){ const ds=selectedDataset(); if(ds) renderGroupOverrides(ds); }
 function renderGroupOverrides(ds){
   const box=$("#groupList");
   const rows=legendRowsFor(ds);
@@ -327,6 +336,7 @@ function renderGroupOverrides(ds){
     box.innerHTML='<span class="muted">Group the data to fine-tune each entry.</span>'; return;
   }
   box.innerHTML="";
+  const pickers=[];
   rows.forEach((r,index)=>{
     const o=ds.overrides[r.key]||{};
     const entry=document.createElement("div"); entry.className="entry"+(r.depth?" child":"");
@@ -337,7 +347,14 @@ function renderGroupOverrides(ds){
     show.addEventListener("change",()=>{ setOverride(ds,r.key,{hidden:!show.checked}); render(); });
 
     const c=document.createElement("input"); c.type="color"; c.value=o.color||r.style.color;
-    c.addEventListener("input",()=>{ setOverride(ds,r.key,{color:c.value}); render(); });
+    pickers.push(c);
+    c.addEventListener("input",()=>{
+      setOverride(ds,r.key,{color:c.value});
+      // A heading's colour is its rows' too, but for those with their own.
+      if(!r.depth) for(let i=index+1; i<rows.length && rows[i].depth; i++)
+        if(!(ds.overrides[rows[i].key]||{}).color) pickers[i].value=c.value;
+      render();
+    });
 
     const m=document.createElement("select"); m.className="grow";
     fillSelect(m, MARKERS, o.marker||r.style.marker);

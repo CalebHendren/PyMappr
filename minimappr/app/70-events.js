@@ -90,17 +90,20 @@ $$("#tabs button").forEach(b=>b.addEventListener("click",()=>{
 $("#btnCsv").addEventListener("click",()=>$("#fileInput").click());
 $("#fileInput").addEventListener("change",e=>{
   const f=e.target.files[0]; if(!f) return;
-  const rd=new FileReader();
-  rd.onload=()=>startMapping(rd.result, f.name.replace(/\.[^.]+$/,""));
-  rd.readAsText(f); e.target.value="";
+  f.arrayBuffer().then(
+    data=>startMapping(decodeText(data), f.name.replace(/\.[^.]+$/,"")),
+    ()=>showAlert("File not read", "The browser could not read that file."));
+  e.target.value="";
 });
 $("#btnPaste").addEventListener("click",()=>{ pasteEditingId=null;
   $("#pText").value=""; $("#pErr").textContent="";
   $("#pasteModalTitle").textContent="Paste a Table"; $("#pOk").textContent="Continue";
   openModal("pasteModal"); });
 $("#pOk").addEventListener("click",()=>{
-  const txt=$("#pText").value.trim();
-  if(!txt){ $("#pErr").textContent="Paste some rows first."; return; }
+  // Kept as pasted: a table whose first header is blank starts with a tab,
+  // and trimming it off would shift every header one column to the left.
+  const txt=$("#pText").value;
+  if(!txt.trim()){ $("#pErr").textContent="Paste some rows first."; return; }
   const parsed=parseDelimited(txt);
   if(parsed.columns.length<2){ $("#pErr").textContent="Could not find columns. Check the delimiter."; return; }
   closeModal("pasteModal");
@@ -173,7 +176,11 @@ $("#cOk").addEventListener("click",()=>{
 // pendingText: the raw table, kept so the header checkbox can re-read it.
 let pendingParsed=null, pendingText="", editingId=null, mapEditingId=null, pasteEditingId=null;
 function startMapping(text, name, editId){
-  const parsed=parseDelimited(text);
+  // A table opened for editing brings its own header row, which may well read
+  // as numbers (a column per year); only a new one has to be guessed.
+  const old = editId!=null ? datasets.find(d=>d.id===editId) : null;
+  const headed = old && text.startsWith(parsedToCsv({columns:datasetToParsed(old).columns, rows:[]})+"\n");
+  const parsed=parseDelimited(text, headed ? true : undefined);
   if(!parsed.columns.length){ showAlert("No rows found", "That file has no table MiniMappr can read."); return; }
   pendingText=text;
   mapEditingId = editId!=null ? editId : null;
@@ -300,6 +307,33 @@ $("#mOk").addEventListener("click",()=>{
   closeModal("manualModal"); renderDatasetList(); syncStylePanel(); render();
   reportSkipped(points.length, skipped);
 });
+// One typed point as {lon, lat, label}. A semicolon or tab leaves the comma
+// free to be the decimal mark ("45,5; -120,3"); when that does not read as two
+// coordinates, the commas separate as well ("38, -100; Site A"). Mirrors
+// data_loader._parse_line.
+function parseManualLine(line, order){
+  const fields=mark=>line.split(mark).map(p=>p.trim()).filter(Boolean);
+  const splits=[fields(/[,;\t]/)];
+  if(/[;\t]/.test(line)) splits.unshift(fields(/[;\t]/));
+  let error=new Error(`expected two coordinates, got "${line}"`);
+  const readings=[];
+  for(const parts of splits){
+    if(parts.length<2) continue;
+    const [a,b]=parts;
+    try{
+      const [lat,lon]=order==="latlon"
+        ? [parseCoordinate(a,"latitude"), parseCoordinate(b,"longitude")]
+        : [parseCoordinate(b,"latitude"), parseCoordinate(a,"longitude")];
+      readings.push({lon, lat, label:parts.slice(2).join(", ")||null});
+    }catch(e){ error=e; }
+  }
+  if(!readings.length) throw error;
+  // "45,5; -120,3" has a decimal comma in both. With one in only one of them,
+  // "45,120; 1" is as likely a point labelled 1.
+  if(readings.length===2 && splits[0][0].includes(",")!==splits[0][1].includes(","))
+    throw new Error(`"${line}" can be read two ways; write decimals with a point, or separate everything with commas`);
+  return readings[0];
+}
 // One point per line: two coordinates separated by a comma, semicolon or
 // tab, in the chosen order, then an optional label. Lines are numbered as
 // typed, blank ones included. Mirrors data_loader.build_manual_dataset.
@@ -308,14 +342,8 @@ function parseManualLines(text, order, legend){
   text.split(/\r?\n/).forEach((raw,i)=>{
     const line=raw.trim();
     if(!line) return;
-    const parts=line.replace(/[;\t]/g,",").split(",").map(p=>p.trim()).filter(Boolean);
-    if(parts.length<2){ skipped.push(`line ${i+1}: expected two coordinates, got "${line}"`); return; }
     try{
-      const [a,b]=parts;
-      let lat, lon;
-      if(order==="latlon"){ lat=parseCoordinate(a,"latitude"); lon=parseCoordinate(b,"longitude"); }
-      else { lon=parseCoordinate(a,"longitude"); lat=parseCoordinate(b,"latitude"); }
-      points.push({lon,lat,label:parts.slice(2).join(", ")||null,_attr:{Set:legend}});
+      points.push({...parseManualLine(line, order), _attr:{Set:legend}});
     }catch(e){ skipped.push(`line ${i+1}: ${e.message}`); }
   });
   return {points, skipped};
@@ -368,8 +396,7 @@ $("#paletteSel").addEventListener("change",e=>{
     opts.pointEdgeColor="#000000"; $("#pointEdgeColor").value="#000000";
     flashStage("Point outline set to black so white points stay visible.");
   }
-  if(selectedDataset()) renderGroupOverrides(selectedDataset());
-  render();
+  refreshRows(); render();
 });
 // The column a grouping column is built on, or "": Genus under a combined
 // "Genus Species" column, since every full name starts with its genus and
@@ -415,16 +442,16 @@ $("#btnPublication").addEventListener("click",()=>{
   syncMapControls(); syncStylePanel(); render();
   flashStage(`Applied the publication style. Export at ${PUBLICATION_WIDTH.join(" ")} wide and ${PUBLICATION_DPI} DPI.`);
 });
-$("#baseMarker").addEventListener("change",e=>{ const ds=selectedDataset(); ds.base.marker=e.target.value;
-  renderGroupOverrides(ds); render(); });
-$("#baseColor").addEventListener("input",e=>{ const ds=selectedDataset(); ds.base.color=e.target.value;
-  renderGroupOverrides(ds); render(); });
+$("#baseMarker").addEventListener("change",e=>{ const ds=selectedDataset(); ds.base.marker=e.target.value; refreshRows(); render(); });
+$("#baseColor").addEventListener("input",e=>{ const ds=selectedDataset(); ds.base.color=e.target.value; render(); });
 $("#sizeRange").addEventListener("input",e=>{ const ds=selectedDataset(); ds.base.size=+e.target.value;
   $("#sizeVal").textContent=e.target.value; render(); });
 // The rows show the size too; rebuilding a long list at each step would make the drag stutter.
 $("#sizeRange").addEventListener("change",()=>renderGroupOverrides(selectedDataset()));
 $("#opacityRange").addEventListener("input",e=>{ const ds=selectedDataset(); ds.opacity=+e.target.value;
   $("#opacityVal").textContent=(+e.target.value).toFixed(2); render(); });
+// The rows show the base colour and size too; once per change, not per step.
+for(const id of ["#baseColor","#sizeRange"]) $(id).addEventListener("change",refreshRows);
 $("#resetStyles").addEventListener("click",()=>{ const ds=selectedDataset(); if(!ds) return;
   ds.overrides={}; renderGroupOverrides(ds); render(); });
 
@@ -510,6 +537,7 @@ for(const [id,kind,fallback] of [...LEGEND_CONTROLS, ...MAP_CONTROLS]){
       opts.exportWidth=Number((opts.exportWidth*(opts.exportUnit==="cm" ? 2.54 : 1/2.54)).toFixed(2));
       $("#exportWidth").value=opts.exportWidth;
     }
+    if(id==="legHierarchy" || id==="legSymbolColor") refreshRows();
     render();
   });
 }

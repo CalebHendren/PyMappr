@@ -1164,6 +1164,8 @@ function markerPath(marker,m){
 
 /* coordinate parsing (ported from coords.py) */
 const HEMI = {N:1,S:-1,E:1,W:-1};
+// What autocorrect and typesetting turn quotes and minus signs into.
+const PLAIN = {"\u2018":"'", "\u2019":"'", "\u201c":'"', "\u201d":'"', "\u2212":"-", "\u2013":"-"};
 const DMS_RE = /^(\d+(?:[.,]\d+)?(?![\d.,]))\s*(?:[°ºd]|deg(?:rees)?)?(?:[\s:]*(\d+(?:[.,]\d+)?(?![\d.,]))\s*([′ʹ']|m(?:in(?:utes)?)?)?)?(?:[\s:]*(\d+(?:[.,]\d+)?(?![\d.,]))\s*(?:[″ʺ"]|''|s(?:ec(?:onds)?)?)?)?\s*$/i;
 function toFloat(t){ return parseFloat(String(t).replace(",",".")); }
 // A trailing "s" closes a DMS value rather than meaning South when it sits
@@ -1184,7 +1186,7 @@ function parseCoordinate(value, kind){
     if(value< -limit || value>limit) throw new Error(kind+" out of range");
     return value;
   }
-  let text = String(value).trim();
+  let text = String(value).replace(/[\u2018\u2019\u201c\u201d\u2212\u2013]/g, c=>PLAIN[c]).trim();
   if(!text) throw new Error("missing "+kind);
   let sign=null, hemi=null, m;
   if((m = text.match(/^([NSEW])\s*(.*)$/i))){ hemi=m[1].toUpperCase(); sign=HEMI[hemi]; text=m[2]; }
@@ -1215,36 +1217,63 @@ function parseCoordinate(value, kind){
 }
 
 /* delimited-text parsing */
+// A file's text: what its byte order mark says, else UTF-8 when it reads as
+// that, else Windows-1252, which is what Excel writes for its plain "CSV"
+// format on a Western Windows. A few bad bytes in a file whose other accents
+// are UTF-8 do not make it Windows-1252. Mirrors data_loader._text_encoding.
+function decodeText(buffer){
+  const b=new Uint8Array(buffer), read=label=>new TextDecoder(label).decode(b);
+  if(b[0]===0xff && b[1]===0xfe) return read("utf-16le");
+  if(b[0]===0xfe && b[1]===0xff) return read("utf-16be");
+  const text=read("utf-8"), bad=(text.match(/\ufffd/g)||[]).length;
+  if(!bad) return text;
+  const good=(text.match(/[^\x00-\x7f]/g)||[]).length-bad;
+  return good>bad ? text : read("windows-1252");
+}
+// The delimiter the first line with anything on it uses most. Where the comma
+// is the decimal mark, a row such as "A;12,5;45,2" has as many commas as
+// semicolons, so a tie goes against the comma.
 function detectDelim(text){
-  const line = text.split(/\r?\n/,1)[0] || "";
-  const counts = {",":0,"\t":0,";":0};
-  let q=false;
-  for(const ch of line){ if(ch==='"') q=!q; else if(!q && ch in counts) counts[ch]++; }
-  let best=",", n=-1; for(const d in counts){ if(counts[d]>n){n=counts[d];best=d;} }
+  const line = text.split(/\r\n|\r|\n/).find(l=>l.trim()) || "";
+  const counts = {",":0,";":0,"\t":0};
+  let q=false, start=true;   // start: nothing in the field yet
+  for(let i=0;i<line.length;i++){
+    const ch=line[i];
+    if(q){ if(ch==='"'){ if(line[i+1]==='"') i++; else q=false; } continue; }
+    if(ch==='"' && start){ q=true; start=false; }
+    else if(ch in counts){ counts[ch]++; start=true; }
+    else if(ch!==" ") start=false;
+  }
+  let best=",", n=-1; for(const d in counts){ if(counts[d]>=n && (counts[d] || n<0)){n=counts[d];best=d;} }
   return best;
 }
 // headers: whether the first row names the columns; undefined guesses it
 // (headersLookLikeData). Without headers every row is data and the columns
-// are "Column 1", "Column 2", ... Mirrors data_loader.read_table.
+// are "Column 1", "Column 2", ... `lines` holds the line of the text each data
+// row starts on. A quote only opens a quoted field at the field's start:
+// elsewhere it is a character, such as the seconds mark in 40°26'46"N.
+// Mirrors data_loader.read_table.
 function parseDelimited(text, headers){
   text = text.replace(/^﻿/,"");
   const delim = detectDelim(text);
-  const rows=[]; let field="", row=[], q=false;
+  const rows=[]; let field="", row=[], q=false, line=1, start=1;
+  const endRow=()=>{ row.push(field); rows.push({cells:row, line:start}); field=""; row=[]; };
   for(let i=0;i<text.length;i++){
-    const c=text[i];
+    const c=text[i], newline=c==="\n" || (c==="\r" && text[i+1]!=="\n");
+    if(newline) line++;
     if(q){
       if(c==='"'){ if(text[i+1]==='"'){field+='"';i++;} else q=false; }
       else field+=c;
     } else {
-      if(c==='"') q=true;
+      if(c==='"' && !field.trim()){ q=true; field=""; }
       else if(c===delim){ row.push(field); field=""; }
-      else if(c==="\n"){ row.push(field); rows.push(row); field=""; row=[]; }
+      else if(newline){ endRow(); start=line; }
       else if(c==="\r"){ /* skip */ }
       else field+=c;
     }
   }
-  if(field.length||row.length){ row.push(field); rows.push(row); }
-  const clean = rows.filter(r=>r.some(v=>v!==""));
+  if(field.length||row.length) endRow();
+  const kept = rows.filter(r=>r.cells.some(v=>v.trim()!=="")), clean=kept.map(r=>r.cells);
   if(!clean.length) return {columns:[],rows:[],headers:headers!==false};
   if(headers===undefined) headers=!headersLookLikeData(clean[0]);
   const width=Math.max(...clean.map(r=>r.length));
@@ -1252,7 +1281,7 @@ function parseDelimited(text, headers){
     ? uniqueNames(clean[0].map((h,i)=>h.trim()||("Column "+(i+1))))
     : Array.from({length:width},(_,i)=>"Column "+(i+1));
   const data = clean.slice(headers?1:0).map(r=>{ const o={}; header.forEach((h,i)=>o[h]=(r[i]??"").trim()); return o; });
-  return {columns:header, rows:data, headers};
+  return {columns:header, rows:data, headers, lines:kept.slice(headers?1:0).map(r=>r.line)};
 }
 // Two headers that read the same would share one attribute key, and the
 // second would silently overwrite the first; number the repeats instead.
@@ -1275,12 +1304,16 @@ function headersLookLikeData(cells){
 // data_loader.guess_mapping.
 const LON_HINTS=["lon","lng","long","longitude","x"];
 const LAT_HINTS=["lat","latitude","y"];
-// An exact hint ("lng"), then a header starting with one ("Long."), then one
-// containing the whole word ("decimalLongitude"). Short hints never match
-// inside other words: "x" and "y" sit in Taxon, Family and Locality.
+// An exact hint ("lng"), then a header starting with one as a word of its own
+// ("Lat_dd"), then one starting with it at all ("Longdec", but "Latin name"
+// too, hence last of the two), then one containing the whole word
+// ("decimalLongitude"). Short hints never match inside other words: "x" and
+// "y" sit in Taxon, Family and Locality.
 function matchColumn(columns, hints){
   const lowered=new Map(columns.map(c=>[c.toLowerCase().trim(), c]));
-  const rules=[(low,h)=>low===h, (low,h)=>h.length>1 && low.startsWith(h),
+  const rules=[(low,h)=>low===h,
+               (low,h)=>h.length>1 && low.startsWith(h) && !/^\p{L}/u.test(low.slice(h.length)),
+               (low,h)=>h.length>1 && low.startsWith(h),
                (low,h)=>h.length>4 && low.includes(h)];
   for(const rule of rules)
     for(const hint of hints)
@@ -1318,15 +1351,17 @@ function bucketBy(rows, keyOf){
   }
   return buckets;
 }
+// The group of the rows with nothing in the grouping column.
+const BLANK_GROUP="(blank)";
 function groupPoints(rows, groupBy){
   if(!rows.length) return [];
   if(!groupBy) return [["All points", rows]];
-  return [...bucketBy(rows, r=>r._attr[groupBy]??"")].map(([lab,sub])=>[lab||"(blank)", sub]);
+  return [...bucketBy(rows, r=>r._attr[groupBy]??"")].map(([lab,sub])=>[lab||BLANK_GROUP, sub]);
 }
 // `offset` starts the colours further into the palette, so several datasets
 // on one map get distinct default colours. Mirrors styles.default_styles.
 function defaultStyles(labels, colorKeys, varySymbols, base, offset=0){
-  const styles={}, pal=palette();
+  const styles=Object.create(null), pal=palette();
   if(!colorKeys){
     labels.forEach((lab,i)=>{
       styles[lab]= labels.length===1
@@ -1336,12 +1371,14 @@ function defaultStyles(labels, colorKeys, varySymbols, base, offset=0){
     });
     return styles;
   }
+  // Shapes start again with each palette colour, not with each colour group:
+  // with more groups than colours, two groups share one, and their members
+  // must not look alike.
   const order=new Map(), seen={};
   for(const key of colorKeys) if(!order.has(key)) order.set(key, order.size);
   labels.forEach((lab,i)=>{
-    const key=colorKeys[i]; const s=seen[key]||0; seen[key]=s+1;
-    styles[lab]={color:pal[(order.get(key)+offset)%pal.length],
-      marker:MARKER_CYCLE[s%MARKER_CYCLE.length], size:base.size};
+    const color=pal[(order.get(colorKeys[i])+offset)%pal.length], s=seen[color]||0; seen[color]=s+1;
+    styles[lab]={color, marker:MARKER_CYCLE[s%MARKER_CYCLE.length], size:base.size};
   });
   return styles;
 }
@@ -1362,19 +1399,17 @@ function paletteOffsets(){
 // LEGIBLE_MARKER_LIMIT in styles.py.
 const LEGIBLE_MARKER_LIMIT=6;
 // How many shapes a reader has to tell apart: under nesting, the most
-// symbol values inside one colour group (shapes restart per group);
+// symbol values drawn in any one colour (shapes restart per palette colour);
 // otherwise every symbol value. Mirrors styles.marker_load.
 function markerLoad(rows, colorKey, symbolKey, hierarchy){
   if(!symbolKey || !rows.length) return 0;
   if(!resolveNesting(rows, colorKey, symbolKey, hierarchy))
     return new Set(rows.map(r=>r._attr[symbolKey]??"")).size;
-  const per=new Map();
-  for(const r of rows){
-    const c=r._attr[colorKey]??"";
-    if(!per.has(c)) per.set(c, new Set());
-    per.get(c).add(r._attr[symbolKey]??"");
-  }
-  return Math.max(...[...per.values()].map(s=>s.size));
+  const size=palette().length, load=new Map();
+  const shade=new Map(uniqueInOrder(rows.map(r=>r._attr[colorKey]??"")).map((v,i)=>[v,i%size]));
+  for(const c of ownerMap(rows, symbolKey, colorKey).values())
+    load.set(shade.get(c), (load.get(shade.get(c))||0)+1);
+  return Math.max(...load.values());
 }
 // A warning for the status line when the map asks too much of its shapes,
 // or when forced nesting leaves the key not describing the map; null when
@@ -1404,13 +1439,8 @@ function legendWarning(visible){
 // it safe to reuse shapes across colour groups and to draw one nested key.
 function nestsWithin(rows, colorKey, symbolKey){
   if(!colorKey || !symbolKey || !rows.length) return false;
-  const owner={};
-  for(const r of rows){
-    const c=r._attr[colorKey]??"", s=r._attr[symbolKey]??"";
-    if(owner[s]!==undefined && owner[s]!==c) return false;
-    owner[s]=c;
-  }
-  return true;
+  const owner=ownerMap(rows, symbolKey, colorKey);
+  return rows.every(r=>owner.get(r._attr[symbolKey]??"")===(r._attr[colorKey]??""));
 }
 
 // Legend rows are identified by a tagged key - the same tagging legendCounts
@@ -1427,6 +1457,9 @@ function applyOverride(style, o){
   return {color:o.color||style.color, marker:o.marker||style.marker,
           size:o.size||style.size};
 }
+// The colour of a nested key's block: the one pinned on the row heading it,
+// or `color`, the palette's.
+function headingColor(ds, value, color){ return (ds.overrides[rowKey("color",value)]||{}).color || color; }
 function overrideLabel(o){ return (o && o.label) ? String(o.label) : null; }
 function isHidden(o){ return !!(o && o.hidden); }
 function manualOrder(o){
@@ -1445,12 +1478,14 @@ function resolveNesting(rows, colorKey, symbolKey, mode){
 }
 // Symbol value -> the colour group it belongs to, first occurrence wins.
 // Under real nesting each symbol has one colour so the rule never bites; it
-// only matters when nesting is forced onto crossed columns.
+// only matters when nesting is forced onto crossed columns. This and the
+// colour and symbol maps are Maps, not objects: an object lists keys that look
+// like whole numbers (years, plot numbers) first, whatever order they came in.
 function ownerMap(rows, symbolKey, colorKey){
-  const owner={};
+  const owner=new Map();
   for(const r of rows){
     const s=r._attr[symbolKey]??"";
-    if(!(s in owner)) owner[s]=r._attr[colorKey]??"";
+    if(!owner.has(s)) owner.set(s, r._attr[colorKey]??"");
   }
   return owner;
 }
@@ -1486,19 +1521,20 @@ function legendLabel(value, n, total){
 // `nested` and `owner` come from the caller, which needs them for the legend
 // too, so the hierarchy is worked out once per dataset per render.
 function attributeStyleMaps(rows, colorKey, symbolKey, nested, owner){
-  const colorMap={}, symbolMap={}, pal=palette();
+  const colorMap=new Map(), symbolMap=new Map(), pal=palette();
   if(colorKey){ uniqueInOrder(rows.map(r=>r._attr[colorKey]??"")).forEach((v,i)=>{
-    colorMap[v]=pal[i%pal.length]; }); }
+    colorMap.set(v, pal[i%pal.length]); }); }
   if(symbolKey){
     // Shapes may only repeat when a colour tells the repeats apart, so the
-    // cycle restarts per colour group when the columns nest: three genera of
-    // three species each then need three shapes rather than nine. Turning
-    // nesting off therefore also gives every symbol its own shape again.
+    // cycle restarts per colour when the columns nest: three genera of three
+    // species each then need three shapes rather than nine. By colour rather
+    // than by group, as in defaultStyles. Turning nesting off therefore also
+    // gives every symbol its own shape again.
     const seen={};
     uniqueInOrder(rows.map(r=>r._attr[symbolKey]??"")).forEach(v=>{
-      const g=nested?(owner[v]??""):"";
-      const i=seen[g]||0; seen[g]=i+1;
-      symbolMap[v]=MARKER_CYCLE[i%MARKER_CYCLE.length]; });
+      const c=nested?colorMap.get(owner.get(v)):"";
+      const i=seen[c]||0; seen[c]=i+1;
+      symbolMap.set(v, MARKER_CYCLE[i%MARKER_CYCLE.length]); });
   }
   return {colorMap, symbolMap};
 }
@@ -1705,16 +1741,19 @@ function resolveGroups(ds, offset){
     const nestedNow = resolveNesting(rows, ds.colorBy, ds.symbolBy, opts.legHierarchy);
     const owner = nestedNow ? ownerMap(rows, ds.symbolBy, ds.colorBy) : null;
     const {colorMap,symbolMap} = attributeStyleMaps(rows, ds.colorBy, ds.symbolBy, nestedNow, owner);
-    const defColor = Object.values(colorMap)[0]||palette()[0];
+    const defColor = palette()[0];
     const combos = bucketBy(shown, r=>(r._attr[ds.colorBy]??"")+ROW_SEP+(r._attr[ds.symbolBy]??""));
     const groups = [...combos.values()].map(sub=>{
       const cv=sub[0]._attr[ds.colorBy]??"", sv=sub[0]._attr[ds.symbolBy]??"";
       const label = [cv,sv].filter(Boolean).join(" / ") || "All points";
-      let style={color:colorMap[cv]||defColor, marker:symbolMap[sv]||"Circle", size:ds.base.size};
+      let style={color:colorMap.get(cv)||defColor, marker:symbolMap.get(sv)||"Circle", size:ds.base.size};
       // The row that governs a combination depends on the shape of the key:
       // a nested leaf owns the whole combination, while a crossed key takes
       // its colour from the colour row and its shape from the symbol row.
       if(nestedNow){
+        // The row heading a block names its colour, so its children wear it
+        // unless one was given a colour of its own.
+        style.color=headingColor(ds, cv, style.color);
         style=applyOverride(style, ds.overrides[rowKey("pair",cv,sv)]);
       } else {
         // A colour pinned on the symbol row only reaches the points when no
@@ -1810,13 +1849,22 @@ function boxSample(lo0,lo1,la0,la1){
   for(let y=la0;y<=la1;y+=step){ pts.push([lo0,y]); pts.push([lo1,y]); }
   return {type:"MultiPoint", coordinates:pts};
 }
+// The region the map is fitted to. A conic map cannot reach the pole its cone
+// opens towards, which lies infinitely far away, so a region that takes that
+// pole in (the world, Antarctica) gives way to the projection's own.
+function shownExtent(){
+  const pd=currentProjDef(), [,,la0,la1]=CONTINENT_EXTENTS[opts.extent];
+  if(!pd.lambert || pd.azimuthal) return opts.extent;
+  const north=CONTINENT_EXTENTS[pd.region][3]>-CONTINENT_EXTENTS[pd.region][2];
+  return (north ? la0<=-90 : la1>=90) ? pd.region : opts.extent;
+}
 // Object used only for fitExtent (path bounds are winding-independent, so a
 // densified lon/lat rectangle is safe here even at full width).
 function fitObject(){
   const pd=currentProjDef();
   if(pd.globe) return {type:"Sphere"};
   const ml=pd.maxLat;
-  let [lo0,lo1,la0,la1] = CONTINENT_EXTENTS[opts.extent];
+  let [lo0,lo1,la0,la1] = CONTINENT_EXTENTS[shownExtent()];
   la0=Math.max(la0,-ml); la1=Math.min(la1,ml);
   return boxSample(lo0,lo1,la0,la1);
 }
@@ -1862,6 +1910,21 @@ function orientProjection(p, pd){
   }
   return p;
 }
+// The zoom is kept in screen pixels, which mean another place once the frame
+// or the scale changes (a resized window, a bar that opens, a reload in a
+// smaller window). `viewFit` is the unzoomed fit the zoom was made on; when
+// `fit` differs from it, the pan is moved so the middle of the frame stays
+// where it was. Scaling and shifting is all a new fit does to a projected
+// point, so this is exact, as long as `of`, the projection it is a fit of, is
+// the same: turning it to another centre is a change of map, not of window.
+let viewFit=null;
+function keepViewCentre(fit){
+  const was=viewFit; viewFit=fit;
+  if(!was || was.of!==fit.of || !isZoomed()) return;
+  if(["s","tx","ty","cx","cy"].every(key=>was[key]===fit[key])) return;
+  const k=view.k, moved=(c,oldT,oldC,newT,pan)=>c-k*(newT+fit.s*((oldC-pan)/k-oldT)/was.s);
+  view={k, x:moved(fit.cx, was.tx, was.cx, fit.tx, view.x), y:moved(fit.cy, was.ty, was.cy, fit.ty, view.y)};
+}
 function buildProjection(W,H){
   const pd=currentProjDef();
   const p=orientProjection(pd.make(), pd);
@@ -1873,8 +1936,11 @@ function buildProjection(W,H){
   // Zoom and pan: scaling the scale and the translate by k is exact for d3
   // projections, centre included, since a projected point is
   // translate + scale * (raw - raw centre).
+  const [tx,ty]=p.translate(), [[rx0,ry0],[rx1,ry1]]=rect;
+  keepViewCentre({s:p.scale(), tx, ty, cx:(rx0+rx1)/2, cy:(ry0+ry1)/2,
+    of:JSON.stringify([opts.projection, shownExtent(), opts.centerLon, opts.centerLat])});
+  frameRect=rect; clampView();
   if(isZoomed()){
-    const [tx,ty]=p.translate();
     p.scale(p.scale()*view.k).translate([tx*view.k+view.x, ty*view.k+view.y]);
   }
   // Clip paths to the frame, so a zoomed map (and its export) carries only
@@ -1975,6 +2041,10 @@ function refitView(W, H, [[x0,y0],[x1,y1]]){
 function renderNow(){
   const wrap=$("#mapwrap");
   const W=wrap.clientWidth, H=wrap.clientHeight;
+  // Not laid out yet, or hidden: a map without a size would push a saved zoom
+  // off its place. The resize observer renders once there is room; what
+  // changed meanwhile is still saved.
+  if(W<=2*SCREEN_PAD || H<=2*SCREEN_PAD){ updateStagebar(); scheduleSave(); return; }
   sceneSize={w:W,h:H};
   PT=printScale(W,H);
   svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
@@ -1985,7 +2055,6 @@ function renderNow(){
   const resized = String(rect)!==String(frameRect) && rect[1][0]>rect[0][0] && rect[1][1]>rect[0][1];
   if(!moved && resized) refitView(W, H, rect);
   frameRect = rect;
-  clampView();
   const proj = buildProjection(W,H);
   if(moved) keepView(proj, rect); else viewKept.sig=viewSig();
   currentProjection = proj;
@@ -1994,6 +2063,8 @@ function renderNow(){
   const rw=rx1-rx0, rh=ry1-ry0;
   // Warnings gathered while drawing, for the status line.
   stageNotes=[];
+  if(shownExtent()!==opts.extent)
+    stageNotes.push(`${opts.projection} cannot show ${opts.extent}, so the map shows ${shownExtent()}.`);
   const useRect = silhouetteIsRect();
   const pd = currentProjDef();
   const projKey = JSON.stringify([opts.projection, opts.extent, opts.centerLon, opts.centerLat,
@@ -2103,14 +2174,16 @@ function renderNow(){
     // nothing at all in plain Group-by mode. They count what is drawn, so
     // they follow the filter.
     const total=res.groups.reduce((a,g)=>a+g.rows.length,0);
-    const sizes={}, place={}, first={};
+    const sizes=Object.create(null), place=Object.create(null), first=Object.create(null);
     let rows=res.groups.map((grp,i)=>{
       // A group the filter emptied has nothing on the map to describe.
       if(!grp.rows.length) return null;
       const o=ds.overrides[rowKey("group",grp.label)];
       // Hidden rows keep their points on the map but leave the legend.
       if(isHidden(o)) return null;
-      const label=legendLabel(overrideLabel(o)||grp.label, grp.rows.length, total);
+      // A blank group's row goes by the "Blank values" text.
+      const value=grp.label===BLANK_GROUP ? opts.legBlankLabel||BLANK_GROUP : grp.label;
+      const label=legendLabel(overrideLabel(o)||value, grp.rows.length, total);
       sizes[label]=grp.rows.length;
       place[label]=manualOrder(o);
       if(!(label in first)) first[label]=i;
@@ -2120,7 +2193,7 @@ function renderNow(){
     const order = opts.legOrder==="manual"
       ? [...labels].sort((a,b)=>(place[a]-place[b])||(first[a]-first[b]))
       : orderLabels(labels, opts.legOrder, l=>sizes[l]||0);
-    const rank={}; order.forEach((l,i)=>{ rank[l]=i; });
+    const rank=Object.create(null); order.forEach((l,i)=>{ rank[l]=i; });
     rows=rows.sort((a,b)=>(rank[a.label]??0)-(rank[b.label]??0));
     const prefix=(manyDatasets && opts.legDatasetPrefix) ? ds.name+": " : "";
     // An ungrouped dataset's heading is its name, so a prefix would double it.
@@ -2251,10 +2324,10 @@ function legendItems(entries, attrLegends){
       // to work out which colour each symbol goes with by hunting the map.
       const kidsOf=childrenByOwner(res);
       const rows=[];
-      const parents=ordered(Object.keys(res.colorMap),
+      const parents=ordered([...res.colorMap.keys()],
         cv=>rowKey("color",cv), v=>countKey("c",v));
       for(const cv of parents){
-        const color=res.colorMap[cv];
+        const color=headingColor(ds, cv, res.colorMap.get(cv));
         const parentOverride=ov(rowKey("color",cv));
         if(!isShown(shownColors,cv)) continue;
         const shownKids=(kidsOf.get(cv)||[]).filter(sv=>isShown(shownSymbols,sv));
@@ -2275,7 +2348,7 @@ function legendItems(entries, attrLegends){
           style:applyOverride(groupSwatch(color, kids, res.symbolMap, ds.base.size),
                               parentOverride)});
         for(const sv of kids) rows.push({label:lab(sv,countKey("p",cv,sv),ov(rowKey("pair",cv,sv))), depth:1,
-          style:applyOverride({color, marker:res.symbolMap[sv], size:ds.base.size},
+          style:applyOverride({color, marker:res.symbolMap.get(sv), size:ds.base.size},
                               ov(rowKey("pair",cv,sv)))});
       }
       if(rows.length) sections.push({title:sectionTitle(prefix,res.colorKey,res.symbolKey),
@@ -2284,21 +2357,21 @@ function legendItems(entries, attrLegends){
     }
     // Genuinely crossed: a shape really does appear in every colour here, so
     // the neutral symbol swatches are honest and the two keys stay separate.
-    if(Object.keys(res.colorMap).length){
-      const values=ordered(Object.keys(res.colorMap).filter(v=>isShown(shownColors,v)),
+    if(res.colorMap.size){
+      const values=ordered([...res.colorMap.keys()].filter(v=>isShown(shownColors,v)),
         v=>rowKey("color",v), v=>countKey("c",v))
         .filter(v=>!isHidden(ov(rowKey("color",v))));
       const rows=values.map(v=>({label:lab(v,countKey("c",v),ov(rowKey("color",v))), colorOnly:true,
-        style:applyOverride({color:res.colorMap[v],marker:"Circle",size:ds.base.size},
+        style:applyOverride({color:res.colorMap.get(v),marker:"Circle",size:ds.base.size},
                             ov(rowKey("color",v)))}));
       if(rows.length) sections.push({title:sectionTitle(prefix,res.colorKey||"Color"), rows});
     }
-    if(Object.keys(res.symbolMap).length){
-      const values=ordered(Object.keys(res.symbolMap).filter(v=>isShown(shownSymbols,v)),
+    if(res.symbolMap.size){
+      const values=ordered([...res.symbolMap.keys()].filter(v=>isShown(shownSymbols,v)),
         v=>rowKey("symbol",v), v=>countKey("s",v))
         .filter(v=>!isHidden(ov(rowKey("symbol",v))));
       const rows=values.map(v=>({label:lab(v,countKey("s",v),ov(rowKey("symbol",v))), symbolOnly:true,
-        style:applyOverride({color:opts.legSymbolColor,marker:res.symbolMap[v],size:ds.base.size},
+        style:applyOverride({color:opts.legSymbolColor,marker:res.symbolMap.get(v),size:ds.base.size},
                             ov(rowKey("symbol",v)))}));
       if(rows.length) sections.push({title:sectionTitle(prefix,res.symbolKey||"Symbol"), rows});
     }
@@ -2316,8 +2389,8 @@ function legendItems(entries, attrLegends){
 // Symbol values under each colour value of a nested key, in symbol order.
 function childrenByOwner(res){
   const kids=new Map();
-  for(const sv of Object.keys(res.symbolMap)){
-    const cv=res.owner[sv]??""; let list=kids.get(cv);
+  for(const sv of res.symbolMap.keys()){
+    const cv=res.owner.get(sv)??""; let list=kids.get(cv);
     if(!list) kids.set(cv, list=[]);
     list.push(sv);
   }
@@ -2329,7 +2402,7 @@ function childrenByOwner(res){
 function groupSwatch(color, kids, symbolMap, size){
   if(opts.legGroupSwatch==="none") return null;
   let marker="Circle";
-  if(opts.legGroupSwatch==="child" && kids.length) marker=symbolMap[kids[0]]||"Circle";
+  if(opts.legGroupSwatch==="child" && kids.length) marker=symbolMap.get(kids[0])||"Circle";
   return {color, marker, size};
 }
 
@@ -3390,8 +3463,10 @@ function placeAt(clientX, clientY){
   const px=clientX-r.left, py=clientY-r.top;
   const [[x0,y0],[x1,y1]]=frameRect;
   if(px<x0 || px>x1 || py<y0 || py>y1) return;   // outside the map frame
-  const ll=currentProjection.invert([px,py]);
-  if(!ll || !isFinite(ll[0]) || !isFinite(ll[1])) return;
+  // Off the map - beside a round world, off the globe's disk - there is no
+  // place to put a point, though invert may still answer with one.
+  const ll=screenLonLat(currentProjection, px, py);
+  if(!ll) return;
   let [lon,lat]=ll;
   if(lon< -180||lon>180||lat< -90||lat>90) return;
   if(currentProjDef().globe &&
@@ -3411,8 +3486,10 @@ function pointsFromMapping(parsed, mapping){
   const labelCol = columns.find(c=>mapping[c]==="label");
   const lonCol = columns.find(c=>mapping[c]==="lon");
   const latCol = columns.find(c=>mapping[c]==="lat");
-  // Problems name the row as the file numbers it, header row included.
+  // Problems name the row by its line in the file, or by position when the
+  // table did not come from text, header row included.
   const first = parsed.headers===false ? 1 : 2;
+  const rowNumber = i=>parsed.lines ? parsed.lines[i] : i+first;
   const out=[], skipped=[];
   rows.forEach((row,i)=>{
     try{
@@ -3420,7 +3497,7 @@ function pointsFromMapping(parsed, mapping){
       const lat=parseCoordinate(row[latCol], "latitude");
       const attr={}; attrCols.forEach(c=>attr[c]=row[c]);
       out.push({lon,lat,label:labelCol?row[labelCol]:null,_attr:attr});
-    }catch(e){ skipped.push(`row ${i+first}: ${e.message}`); }
+    }catch(e){ skipped.push(`row ${rowNumber(i)}: ${e.message}`); }
   });
   return {points:out, attrCols, skipped};
 }
@@ -3455,7 +3532,7 @@ function renderDatasetList(){
         <span class="nm">${escapeHtml(ds.name)}</span>
         <span class="ct">${ds.rows.length}</span>`;
       row.querySelector(".vis").addEventListener("click",e=>{ e.stopPropagation();
-        ds.visible=e.target.checked; render(); });
+        ds.visible=e.target.checked; refreshRows(); render(); });   // later datasets' colours move up
       row.addEventListener("click",()=>selectDataset(ds.id, false));
       row.addEventListener("keydown",e=>{
         if(e.target!==row) return;            // the visibility checkbox keeps its own keys
@@ -3489,8 +3566,10 @@ function escapeHtml(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":
 // table it was created from (kept in ._import so every original column and
 // value survives a round-trip); fall back to rebuilding one from the parsed
 // points if that is missing (e.g. an older saved project).
+// Quoted for the other delimiters too, so none of them can be taken for the
+// table's when it is read back.
 function csvCell(v){ v = v==null ? "" : String(v);
-  return /[",\n\r]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
+  return /[",;\t\n\r]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
 function parsedToCsv(parsed){
   const cols=parsed.columns;
   const lines=[cols.map(csvCell).join(",")];
@@ -3577,18 +3656,18 @@ function legendRowsFor(ds){
   }
   if(res.nested){
     const kidsOf=childrenByOwner(res), rows=[];
-    for(const [cv,color] of Object.entries(res.colorMap)){
+    for(const [cv,color] of res.colorMap){
       rows.push({key:rowKey("color",cv), value:cv, depth:0,
                  style:{color,marker:"Circle",size:ds.base.size}});
       rows.push(...inManualOrder(ds, (kidsOf.get(cv)||[]).map(sv=>
         ({key:rowKey("pair",cv,sv), value:sv, depth:1,
-          style:{color,marker:res.symbolMap[sv],size:ds.base.size}}))));
+          style:{color:headingColor(ds,cv,color),marker:res.symbolMap.get(sv),size:ds.base.size}}))));
     }
     return inManualOrder(ds, rows, true);
   }
-  return inManualOrder(ds, Object.entries(res.colorMap).map(([cv,color])=>
+  return inManualOrder(ds, [...res.colorMap].map(([cv,color])=>
       ({key:rowKey("color",cv), value:cv, depth:0, style:{color,marker:"Circle",size:ds.base.size}})))
-    .concat(inManualOrder(ds, Object.entries(res.symbolMap).map(([sv,marker])=>
+    .concat(inManualOrder(ds, [...res.symbolMap].map(([sv,marker])=>
       ({key:rowKey("symbol",sv), value:sv, depth:0,
         style:{color:opts.legSymbolColor,marker,size:ds.base.size}}))));
 }
@@ -3610,6 +3689,9 @@ function rowBlocks(rows){
   return blocks;
 }
 
+// Redraw the selected dataset's rows after a change to what they are made of
+// or start from; left stale, they would restyle rows the legend no longer has.
+function refreshRows(){ const ds=selectedDataset(); if(ds) renderGroupOverrides(ds); }
 function renderGroupOverrides(ds){
   const box=$("#groupList");
   const rows=legendRowsFor(ds);
@@ -3617,6 +3699,7 @@ function renderGroupOverrides(ds){
     box.innerHTML='<span class="muted">Group the data to fine-tune each entry.</span>'; return;
   }
   box.innerHTML="";
+  const pickers=[];
   rows.forEach((r,index)=>{
     const o=ds.overrides[r.key]||{};
     const entry=document.createElement("div"); entry.className="entry"+(r.depth?" child":"");
@@ -3627,7 +3710,14 @@ function renderGroupOverrides(ds){
     show.addEventListener("change",()=>{ setOverride(ds,r.key,{hidden:!show.checked}); render(); });
 
     const c=document.createElement("input"); c.type="color"; c.value=o.color||r.style.color;
-    c.addEventListener("input",()=>{ setOverride(ds,r.key,{color:c.value}); render(); });
+    pickers.push(c);
+    c.addEventListener("input",()=>{
+      setOverride(ds,r.key,{color:c.value});
+      // A heading's colour is its rows' too, but for those with their own.
+      if(!r.depth) for(let i=index+1; i<rows.length && rows[i].depth; i++)
+        if(!(ds.overrides[rows[i].key]||{}).color) pickers[i].value=c.value;
+      render();
+    });
 
     const m=document.createElement("select"); m.className="grow";
     fillSelect(m, MARKERS, o.marker||r.style.marker);
@@ -3784,17 +3874,20 @@ $$("#tabs button").forEach(b=>b.addEventListener("click",()=>{
 $("#btnCsv").addEventListener("click",()=>$("#fileInput").click());
 $("#fileInput").addEventListener("change",e=>{
   const f=e.target.files[0]; if(!f) return;
-  const rd=new FileReader();
-  rd.onload=()=>startMapping(rd.result, f.name.replace(/\.[^.]+$/,""));
-  rd.readAsText(f); e.target.value="";
+  f.arrayBuffer().then(
+    data=>startMapping(decodeText(data), f.name.replace(/\.[^.]+$/,"")),
+    ()=>showAlert("File not read", "The browser could not read that file."));
+  e.target.value="";
 });
 $("#btnPaste").addEventListener("click",()=>{ pasteEditingId=null;
   $("#pText").value=""; $("#pErr").textContent="";
   $("#pasteModalTitle").textContent="Paste a Table"; $("#pOk").textContent="Continue";
   openModal("pasteModal"); });
 $("#pOk").addEventListener("click",()=>{
-  const txt=$("#pText").value.trim();
-  if(!txt){ $("#pErr").textContent="Paste some rows first."; return; }
+  // Kept as pasted: a table whose first header is blank starts with a tab,
+  // and trimming it off would shift every header one column to the left.
+  const txt=$("#pText").value;
+  if(!txt.trim()){ $("#pErr").textContent="Paste some rows first."; return; }
   const parsed=parseDelimited(txt);
   if(parsed.columns.length<2){ $("#pErr").textContent="Could not find columns. Check the delimiter."; return; }
   closeModal("pasteModal");
@@ -3867,7 +3960,11 @@ $("#cOk").addEventListener("click",()=>{
 // pendingText: the raw table, kept so the header checkbox can re-read it.
 let pendingParsed=null, pendingText="", editingId=null, mapEditingId=null, pasteEditingId=null;
 function startMapping(text, name, editId){
-  const parsed=parseDelimited(text);
+  // A table opened for editing brings its own header row, which may well read
+  // as numbers (a column per year); only a new one has to be guessed.
+  const old = editId!=null ? datasets.find(d=>d.id===editId) : null;
+  const headed = old && text.startsWith(parsedToCsv({columns:datasetToParsed(old).columns, rows:[]})+"\n");
+  const parsed=parseDelimited(text, headed ? true : undefined);
   if(!parsed.columns.length){ showAlert("No rows found", "That file has no table MiniMappr can read."); return; }
   pendingText=text;
   mapEditingId = editId!=null ? editId : null;
@@ -3994,6 +4091,33 @@ $("#mOk").addEventListener("click",()=>{
   closeModal("manualModal"); renderDatasetList(); syncStylePanel(); render();
   reportSkipped(points.length, skipped);
 });
+// One typed point as {lon, lat, label}. A semicolon or tab leaves the comma
+// free to be the decimal mark ("45,5; -120,3"); when that does not read as two
+// coordinates, the commas separate as well ("38, -100; Site A"). Mirrors
+// data_loader._parse_line.
+function parseManualLine(line, order){
+  const fields=mark=>line.split(mark).map(p=>p.trim()).filter(Boolean);
+  const splits=[fields(/[,;\t]/)];
+  if(/[;\t]/.test(line)) splits.unshift(fields(/[;\t]/));
+  let error=new Error(`expected two coordinates, got "${line}"`);
+  const readings=[];
+  for(const parts of splits){
+    if(parts.length<2) continue;
+    const [a,b]=parts;
+    try{
+      const [lat,lon]=order==="latlon"
+        ? [parseCoordinate(a,"latitude"), parseCoordinate(b,"longitude")]
+        : [parseCoordinate(b,"latitude"), parseCoordinate(a,"longitude")];
+      readings.push({lon, lat, label:parts.slice(2).join(", ")||null});
+    }catch(e){ error=e; }
+  }
+  if(!readings.length) throw error;
+  // "45,5; -120,3" has a decimal comma in both. With one in only one of them,
+  // "45,120; 1" is as likely a point labelled 1.
+  if(readings.length===2 && splits[0][0].includes(",")!==splits[0][1].includes(","))
+    throw new Error(`"${line}" can be read two ways; write decimals with a point, or separate everything with commas`);
+  return readings[0];
+}
 // One point per line: two coordinates separated by a comma, semicolon or
 // tab, in the chosen order, then an optional label. Lines are numbered as
 // typed, blank ones included. Mirrors data_loader.build_manual_dataset.
@@ -4002,14 +4126,8 @@ function parseManualLines(text, order, legend){
   text.split(/\r?\n/).forEach((raw,i)=>{
     const line=raw.trim();
     if(!line) return;
-    const parts=line.replace(/[;\t]/g,",").split(",").map(p=>p.trim()).filter(Boolean);
-    if(parts.length<2){ skipped.push(`line ${i+1}: expected two coordinates, got "${line}"`); return; }
     try{
-      const [a,b]=parts;
-      let lat, lon;
-      if(order==="latlon"){ lat=parseCoordinate(a,"latitude"); lon=parseCoordinate(b,"longitude"); }
-      else { lon=parseCoordinate(a,"longitude"); lat=parseCoordinate(b,"latitude"); }
-      points.push({lon,lat,label:parts.slice(2).join(", ")||null,_attr:{Set:legend}});
+      points.push({...parseManualLine(line, order), _attr:{Set:legend}});
     }catch(e){ skipped.push(`line ${i+1}: ${e.message}`); }
   });
   return {points, skipped};
@@ -4062,8 +4180,7 @@ $("#paletteSel").addEventListener("change",e=>{
     opts.pointEdgeColor="#000000"; $("#pointEdgeColor").value="#000000";
     flashStage("Point outline set to black so white points stay visible.");
   }
-  if(selectedDataset()) renderGroupOverrides(selectedDataset());
-  render();
+  refreshRows(); render();
 });
 // The column a grouping column is built on, or "": Genus under a combined
 // "Genus Species" column, since every full name starts with its genus and
@@ -4109,16 +4226,16 @@ $("#btnPublication").addEventListener("click",()=>{
   syncMapControls(); syncStylePanel(); render();
   flashStage(`Applied the publication style. Export at ${PUBLICATION_WIDTH.join(" ")} wide and ${PUBLICATION_DPI} DPI.`);
 });
-$("#baseMarker").addEventListener("change",e=>{ const ds=selectedDataset(); ds.base.marker=e.target.value;
-  renderGroupOverrides(ds); render(); });
-$("#baseColor").addEventListener("input",e=>{ const ds=selectedDataset(); ds.base.color=e.target.value;
-  renderGroupOverrides(ds); render(); });
+$("#baseMarker").addEventListener("change",e=>{ const ds=selectedDataset(); ds.base.marker=e.target.value; refreshRows(); render(); });
+$("#baseColor").addEventListener("input",e=>{ const ds=selectedDataset(); ds.base.color=e.target.value; render(); });
 $("#sizeRange").addEventListener("input",e=>{ const ds=selectedDataset(); ds.base.size=+e.target.value;
   $("#sizeVal").textContent=e.target.value; render(); });
 // The rows show the size too; rebuilding a long list at each step would make the drag stutter.
 $("#sizeRange").addEventListener("change",()=>renderGroupOverrides(selectedDataset()));
 $("#opacityRange").addEventListener("input",e=>{ const ds=selectedDataset(); ds.opacity=+e.target.value;
   $("#opacityVal").textContent=(+e.target.value).toFixed(2); render(); });
+// The rows show the base colour and size too; once per change, not per step.
+for(const id of ["#baseColor","#sizeRange"]) $(id).addEventListener("change",refreshRows);
 $("#resetStyles").addEventListener("click",()=>{ const ds=selectedDataset(); if(!ds) return;
   ds.overrides={}; renderGroupOverrides(ds); render(); });
 
@@ -4204,6 +4321,7 @@ for(const [id,kind,fallback] of [...LEGEND_CONTROLS, ...MAP_CONTROLS]){
       opts.exportWidth=Number((opts.exportWidth*(opts.exportUnit==="cm" ? 2.54 : 1/2.54)).toFixed(2));
       $("#exportWidth").value=opts.exportWidth;
     }
+    if(id==="legHierarchy" || id==="legSymbolColor") refreshRows();
     render();
   });
 }
@@ -4289,7 +4407,7 @@ function paintSliders(){
   for(const r of $$("input[type=range]"))
     r.style.setProperty("--fill", (r.value-r.min)/(r.max-r.min)*100+"%");
 }
-/* export (ported from ui/save_image.py) */
+/* export (ported from export/image.py) */
 // The image is the map frame and what is drawn around it - title, legend,
 // scale bar, grid labels - cropped out of the window, so a portrait map
 // loses its side bars as PyMappr's export does. Its print width is the
@@ -4298,7 +4416,7 @@ function paintSliders(){
 // legend or inset was dragged out past the frame. The pixels follow from the
 // width and the DPI.
 const PUBLICATION_DPI=600;
-// A journal page, Zootaxa's and Phytotaxa's. Matches save_image.JOURNAL_PAGE_WIDTH.
+// A journal page, Zootaxa's and Phytotaxa's. Matches export/image.py's JOURNAL_PAGE_WIDTH.
 const PUBLICATION_WIDTH=[17, "cm"];
 const MAX_EXPORT_SIDE=16384, MAX_EXPORT_AREA=120e6;
 const EXPORT_TYPES={
@@ -4604,7 +4722,7 @@ function zoomToData(){
   const fill=Math.max((rx1-rx0)/(sb[1][0]-sb[0][0]), (ry1-ry0)/(sb[1][1]-sb[0][1]));
   if(k>1.05 && k>=fill-1e-6){
     view={k, x:(rx0+rx1)/2-k*(bx0+bx1)/2, y:(ry0+ry1)/2-k*(by0+by1)/2};
-    frameRect=rect; clampView();
+    clampView();
   }
   render();
 }
@@ -4660,7 +4778,7 @@ function storedDataset(ds){
 function saveState(){
   try{
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      theme:$("#themeSelect").value, inspector:!$("#side").hidden, sizes:"pt", datasets:datasets.map(storedDataset), selId, nextId, opts, view, legendDrag
+      theme:$("#themeSelect").value, inspector:!$("#side").hidden, sizes:"pt", datasets:datasets.map(storedDataset), selId, nextId, opts, view, viewFit, legendDrag
     }));
   }catch(e){
     // Private mode or over quota: keep working, but say once that a reload
@@ -4737,6 +4855,9 @@ function loadState(){
   normalizeInsetOpts();
   const v=d.view;
   if(v && [v.k,v.x,v.y].every(n=>typeof n==="number" && isFinite(n))) view={k:v.k,x:v.x,y:v.y};
+  // The window it was saved in may have had another size.
+  const f=d.viewFit;
+  if(f && f.s>0 && [f.s,f.tx,f.ty,f.cx,f.cy].every(Number.isFinite)) viewFit=f;
   legendDrag=d.legendDrag||null;
   return true;
 }

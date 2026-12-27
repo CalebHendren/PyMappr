@@ -90,6 +90,10 @@ function refitView(W, H, [[x0,y0],[x1,y1]]){
 function renderNow(){
   const wrap=$("#mapwrap");
   const W=wrap.clientWidth, H=wrap.clientHeight;
+  // Not laid out yet, or hidden: a map without a size would push a saved zoom
+  // off its place. The resize observer renders once there is room; what
+  // changed meanwhile is still saved.
+  if(W<=2*SCREEN_PAD || H<=2*SCREEN_PAD){ updateStagebar(); scheduleSave(); return; }
   sceneSize={w:W,h:H};
   PT=printScale(W,H);
   svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
@@ -100,7 +104,6 @@ function renderNow(){
   const resized = String(rect)!==String(frameRect) && rect[1][0]>rect[0][0] && rect[1][1]>rect[0][1];
   if(!moved && resized) refitView(W, H, rect);
   frameRect = rect;
-  clampView();
   const proj = buildProjection(W,H);
   if(moved) keepView(proj, rect); else viewKept.sig=viewSig();
   currentProjection = proj;
@@ -109,6 +112,8 @@ function renderNow(){
   const rw=rx1-rx0, rh=ry1-ry0;
   // Warnings gathered while drawing, for the status line.
   stageNotes=[];
+  if(shownExtent()!==opts.extent)
+    stageNotes.push(`${opts.projection} cannot show ${opts.extent}, so the map shows ${shownExtent()}.`);
   const useRect = silhouetteIsRect();
   const pd = currentProjDef();
   const projKey = JSON.stringify([opts.projection, opts.extent, opts.centerLon, opts.centerLat,
@@ -218,14 +223,16 @@ function renderNow(){
     // nothing at all in plain Group-by mode. They count what is drawn, so
     // they follow the filter.
     const total=res.groups.reduce((a,g)=>a+g.rows.length,0);
-    const sizes={}, place={}, first={};
+    const sizes=Object.create(null), place=Object.create(null), first=Object.create(null);
     let rows=res.groups.map((grp,i)=>{
       // A group the filter emptied has nothing on the map to describe.
       if(!grp.rows.length) return null;
       const o=ds.overrides[rowKey("group",grp.label)];
       // Hidden rows keep their points on the map but leave the legend.
       if(isHidden(o)) return null;
-      const label=legendLabel(overrideLabel(o)||grp.label, grp.rows.length, total);
+      // A blank group's row goes by the "Blank values" text.
+      const value=grp.label===BLANK_GROUP ? opts.legBlankLabel||BLANK_GROUP : grp.label;
+      const label=legendLabel(overrideLabel(o)||value, grp.rows.length, total);
       sizes[label]=grp.rows.length;
       place[label]=manualOrder(o);
       if(!(label in first)) first[label]=i;
@@ -235,7 +242,7 @@ function renderNow(){
     const order = opts.legOrder==="manual"
       ? [...labels].sort((a,b)=>(place[a]-place[b])||(first[a]-first[b]))
       : orderLabels(labels, opts.legOrder, l=>sizes[l]||0);
-    const rank={}; order.forEach((l,i)=>{ rank[l]=i; });
+    const rank=Object.create(null); order.forEach((l,i)=>{ rank[l]=i; });
     rows=rows.sort((a,b)=>(rank[a.label]??0)-(rank[b.label]??0));
     const prefix=(manyDatasets && opts.legDatasetPrefix) ? ds.name+": " : "";
     // An ungrouped dataset's heading is its name, so a prefix would double it.
@@ -366,10 +373,10 @@ function legendItems(entries, attrLegends){
       // to work out which colour each symbol goes with by hunting the map.
       const kidsOf=childrenByOwner(res);
       const rows=[];
-      const parents=ordered(Object.keys(res.colorMap),
+      const parents=ordered([...res.colorMap.keys()],
         cv=>rowKey("color",cv), v=>countKey("c",v));
       for(const cv of parents){
-        const color=res.colorMap[cv];
+        const color=headingColor(ds, cv, res.colorMap.get(cv));
         const parentOverride=ov(rowKey("color",cv));
         if(!isShown(shownColors,cv)) continue;
         const shownKids=(kidsOf.get(cv)||[]).filter(sv=>isShown(shownSymbols,sv));
@@ -390,7 +397,7 @@ function legendItems(entries, attrLegends){
           style:applyOverride(groupSwatch(color, kids, res.symbolMap, ds.base.size),
                               parentOverride)});
         for(const sv of kids) rows.push({label:lab(sv,countKey("p",cv,sv),ov(rowKey("pair",cv,sv))), depth:1,
-          style:applyOverride({color, marker:res.symbolMap[sv], size:ds.base.size},
+          style:applyOverride({color, marker:res.symbolMap.get(sv), size:ds.base.size},
                               ov(rowKey("pair",cv,sv)))});
       }
       if(rows.length) sections.push({title:sectionTitle(prefix,res.colorKey,res.symbolKey),
@@ -399,21 +406,21 @@ function legendItems(entries, attrLegends){
     }
     // Genuinely crossed: a shape really does appear in every colour here, so
     // the neutral symbol swatches are honest and the two keys stay separate.
-    if(Object.keys(res.colorMap).length){
-      const values=ordered(Object.keys(res.colorMap).filter(v=>isShown(shownColors,v)),
+    if(res.colorMap.size){
+      const values=ordered([...res.colorMap.keys()].filter(v=>isShown(shownColors,v)),
         v=>rowKey("color",v), v=>countKey("c",v))
         .filter(v=>!isHidden(ov(rowKey("color",v))));
       const rows=values.map(v=>({label:lab(v,countKey("c",v),ov(rowKey("color",v))), colorOnly:true,
-        style:applyOverride({color:res.colorMap[v],marker:"Circle",size:ds.base.size},
+        style:applyOverride({color:res.colorMap.get(v),marker:"Circle",size:ds.base.size},
                             ov(rowKey("color",v)))}));
       if(rows.length) sections.push({title:sectionTitle(prefix,res.colorKey||"Color"), rows});
     }
-    if(Object.keys(res.symbolMap).length){
-      const values=ordered(Object.keys(res.symbolMap).filter(v=>isShown(shownSymbols,v)),
+    if(res.symbolMap.size){
+      const values=ordered([...res.symbolMap.keys()].filter(v=>isShown(shownSymbols,v)),
         v=>rowKey("symbol",v), v=>countKey("s",v))
         .filter(v=>!isHidden(ov(rowKey("symbol",v))));
       const rows=values.map(v=>({label:lab(v,countKey("s",v),ov(rowKey("symbol",v))), symbolOnly:true,
-        style:applyOverride({color:opts.legSymbolColor,marker:res.symbolMap[v],size:ds.base.size},
+        style:applyOverride({color:opts.legSymbolColor,marker:res.symbolMap.get(v),size:ds.base.size},
                             ov(rowKey("symbol",v)))}));
       if(rows.length) sections.push({title:sectionTitle(prefix,res.symbolKey||"Symbol"), rows});
     }
@@ -431,8 +438,8 @@ function legendItems(entries, attrLegends){
 // Symbol values under each colour value of a nested key, in symbol order.
 function childrenByOwner(res){
   const kids=new Map();
-  for(const sv of Object.keys(res.symbolMap)){
-    const cv=res.owner[sv]??""; let list=kids.get(cv);
+  for(const sv of res.symbolMap.keys()){
+    const cv=res.owner.get(sv)??""; let list=kids.get(cv);
     if(!list) kids.set(cv, list=[]);
     list.push(sv);
   }
@@ -444,7 +451,7 @@ function childrenByOwner(res){
 function groupSwatch(color, kids, symbolMap, size){
   if(opts.legGroupSwatch==="none") return null;
   let marker="Circle";
-  if(opts.legGroupSwatch==="child" && kids.length) marker=symbolMap[kids[0]]||"Circle";
+  if(opts.legGroupSwatch==="child" && kids.length) marker=symbolMap.get(kids[0])||"Circle";
   return {color, marker, size};
 }
 
