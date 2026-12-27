@@ -68,6 +68,25 @@ function cachedPath(projKey, name, make){
 const rowsIds=new WeakMap(); let nextRowsId=1;
 function rowsId(rows){ let id=rowsIds.get(rows); if(!id) rowsIds.set(rows, id=nextRowsId++); return id; }
 
+// What a zoomed map showed when it was last moved: the middle of the frame in
+// the projection's own plane, the scale and the frame's size. A window or an
+// inspector that changes the frame refits from this rather than from the last
+// size, so going back and forth ends where it began.
+let viewKept=null;
+const viewSig=()=>[view.k, view.x, view.y].join();
+function keepView(proj, [[x0,y0],[x1,y1]]){
+  if(!isZoomed() || x1<=x0 || y1<=y0){ viewKept=null; return; }
+  const [tx,ty]=proj.translate(), s=proj.scale();
+  viewKept={sig:viewSig(), qx:((x0+x1)/2-tx)/s, qy:((y0+y1)/2-ty)/s, s, w:x1-x0, h:y1-y0};
+}
+function refitView(W, H, [[x0,y0],[x1,y1]]){
+  const kept=viewKept;
+  view={k:1,x:0,y:0};
+  const whole=buildProjection(W,H), [tx,ty]=whole.translate();
+  const k=clamp(kept.s*Math.min((x1-x0)/kept.w, (y1-y0)/kept.h)/whole.scale(), 1, 12), s=whole.scale()*k;
+  view={k, x:(x0+x1)/2-s*kept.qx-tx*k, y:(y0+y1)/2-s*kept.qy-ty*k};
+}
+
 function renderNow(){
   const wrap=$("#mapwrap");
   const W=wrap.clientWidth, H=wrap.clientHeight;
@@ -77,9 +96,13 @@ function renderNow(){
   svg.setAttribute("width",W); svg.setAttribute("height",H);
 
   const rect = drawRect(W,H);
+  const moved = !viewKept || viewKept.sig!==viewSig();
+  const resized = String(rect)!==String(frameRect) && rect[1][0]>rect[0][0] && rect[1][1]>rect[0][1];
+  if(!moved && resized) refitView(W, H, rect);
   frameRect = rect;
-  clampView();   // a resize can leave the old pan outside the new frame
+  clampView();
   const proj = buildProjection(W,H);
+  if(moved) keepView(proj, rect); else viewKept.sig=viewSig();
   currentProjection = proj;
   const path = d3.geoPath(proj);
   const [[rx0,ry0],[rx1,ry1]] = rect;
@@ -243,7 +266,7 @@ function renderNow(){
   if(opts.scaleBar) drawScaleBar(overlay, proj, rect, [legendBox, insetBox]);
   // A bar that silently fails to appear is worse than one that says why.
   if(scaleBarNote) stageNotes.push(scaleBarNote);
-  syncControlStates();
+  syncControlStates(resolved);
 
   updateSwatches(resolved);
   $("#emptyHint").style.display = visible.some(d=>d.rows.length) ? "none":"block";
@@ -383,7 +406,7 @@ function legendItems(entries, attrLegends){
       const rows=values.map(v=>({label:lab(v,countKey("c",v),ov(rowKey("color",v))), colorOnly:true,
         style:applyOverride({color:res.colorMap[v],marker:"Circle",size:ds.base.size},
                             ov(rowKey("color",v)))}));
-      if(rows.length) sections.push({title:sectionTitle(prefix,res.colorKey||"Colour"), rows});
+      if(rows.length) sections.push({title:sectionTitle(prefix,res.colorKey||"Color"), rows});
     }
     if(Object.keys(res.symbolMap).length){
       const values=ordered(Object.keys(res.symbolMap).filter(v=>isShown(shownSymbols,v)),
@@ -677,11 +700,12 @@ function updateStagebar(){
   const shown=datasets.filter(d=>d.visible).length;
   setStagebar(n ? `${n} point${n!==1?"s":""} · ${shown} dataset${shown!==1?"s":""} · ${opts.projection}` : opts.projection);
 }
-// The status line: one line of state, then any warnings from the render.
+// The status line, and over the map any warnings from the render. Those can be
+// long; in the status bar they would be cut off, or change the map's height.
 function setStagebar(text){
-  const bar=$("#stagebar"); bar.textContent=text;
-  for(const note of stageNotes){
-    const d=document.createElement("div"); d.className="note"; d.textContent=note; bar.appendChild(d);
-  }
+  $("#stagebar").textContent=text;
+  const box=$("#stagenotes"); box.hidden=!stageNotes.length;
+  box.replaceChildren(...stageNotes.map(note=>{
+    const d=document.createElement("div"); d.textContent=note; return d; }));
 }
 

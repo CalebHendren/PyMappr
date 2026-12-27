@@ -78,7 +78,7 @@ function legendWarning(visible){
       if(!ds.symbolBy || !ds.colorBy) continue;
       if(resolveNesting(ds.rows, ds.colorBy, ds.symbolBy, "auto")) continue;
       return `${ds.name}: “${ds.symbolBy}” does not nest inside “${ds.colorBy}”, so each `
-        + "shape is listed under the first colour it appears in. Set Hierarchy to Auto for "
+        + "shape is listed under the first color it appears in. Set Hierarchy to Auto for "
         + "two independent keys.";
     }
   }

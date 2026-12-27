@@ -1,15 +1,73 @@
 /* events */
-function openModal(id){ $("#"+id).classList.add("on"); }
-function closeModal(id){ $("#"+id).classList.remove("on"); }
+// A dialog takes the focus when it opens and hands it back when it closes.
+// [data-first] marks a field to type in at once; not on a touch screen, where
+// that would bring up the keyboard over the dialog.
+const focusBefore={};
+function openModal(id){
+  const bg=$("#"+id); focusBefore[id]=document.activeElement; bg.classList.add("on");
+  const field=matchMedia("(pointer:fine)").matches && bg.querySelector("[data-first]");
+  syncInert();
+  (field||bg.querySelector(".modal")).focus();
+}
+function closeModal(id){
+  $("#"+id).classList.remove("on"); syncInert();
+  const back=focusBefore[id]; delete focusBefore[id];
+  // Another dialog over this one keeps the focus, and hands it back instead.
+  const above=$$(".modal-bg.on").pop();
+  if(above) focusBefore[above.id]=back;
+  else if(back && back.isConnected) back.focus();
+}
+// Only the topmost dialog can be reached, by Tab as by the pointer.
+function syncInert(){
+  const open=$$(".modal-bg.on");
+  $("#app").inert=open.length>0;
+  open.forEach((bg,i)=>{ bg.inert=i<open.length-1; });
+}
+for(const m of $$(".modal")){
+  const h=m.querySelector("h3"); if(!h.id) h.id=m.parentNode.id+"Title";
+  m.tabIndex=-1; m.setAttribute("role","dialog"); m.setAttribute("aria-modal","true");
+  m.setAttribute("aria-labelledby",h.id);
+}
+// A short message, or with `action` (the button's name) a question: `run` is
+// called only when that button is pressed.
+let alertRun=null;
+function showAlert(title, text, action, run){
+  $("#alertTitle").textContent=title; $("#alertText").textContent=text;
+  $("#alertOk").textContent=action||"OK"; $("#alertCancel").style.display=action?"":"none";
+  // What a question asks about cannot be undone, so it is not the blue button.
+  $("#alertOk").className="btn "+(action?"danger":"pri"); alertRun=run||null;
+  openModal("alertModal"); $(action?"#alertCancel":"#alertOk").focus();
+}
+$("#alertOk").addEventListener("click",()=>{ const run=alertRun; alertRun=null; closeModal("alertModal"); if(run) run(); });
 $$("[data-close]").forEach(b=>b.addEventListener("click",()=>closeModal(b.dataset.close)));
-$$(".modal-bg").forEach(bg=>bg.addEventListener("mousedown",e=>{ if(e.target===bg) bg.classList.remove("on"); }));
+$$(".modal-bg").forEach(bg=>bg.addEventListener("mousedown",e=>{ if(e.target!==bg) return;
+  e.preventDefault();          // or the press itself would take the focus closeModal hands back
+  closeModal(bg.id); }));
 // Cancelling an edit dialog drops the "editing this dataset" intent so the
 // next add starts clean.
 ["#pasteModal","#mapModal"].forEach(sel=>$(sel).addEventListener("mousedown",e=>{
   if(e.target.matches(".modal-bg")){ pasteEditingId=null; mapEditingId=null; }}));
 $$('[data-close="pasteModal"],[data-close="mapModal"]').forEach(b=>
   b.addEventListener("click",()=>{ pasteEditingId=null; mapEditingId=null; }));
-$("#aboutBtn").addEventListener("click",e=>{ e.preventDefault(); openModal("aboutModal"); });
+$("#aboutBtn").addEventListener("click",()=>openModal("aboutModal"));
+
+// toolbar: most items press the inspector's own button for the same thing
+$$("[data-press]").forEach(b=>b.addEventListener("click",()=>$("#"+b.dataset.press).click()));
+$("#toolExport").addEventListener("click",()=>{ showInspector(true); $('#tabs [data-tab="export"]').click(); });
+$("#toolInspector").addEventListener("click",()=>{ showInspector($("#side").hidden); scheduleSave(); });
+function showInspector(open){
+  $("#side").hidden=!open;
+  $("#toolInspector").classList.toggle("on",open); $("#toolInspector").setAttribute("aria-pressed",open);
+}
+function showMore(open){ $("#moreMenu").hidden=!open; $("#moreBtn").setAttribute("aria-expanded",open);
+  $("#moreBtn").classList.toggle("on",open); }
+$("#moreBtn").addEventListener("click",()=>showMore($("#moreMenu").hidden));
+// Capture, so the menu closes before the item's own click moves the focus.
+$("#moreMenu").addEventListener("click",e=>{ if(e.target.closest(".item")){ $("#moreBtn").focus(); showMore(false); } },true);
+// Capture, since the legend, inset and scale bar keep their presses to themselves.
+document.addEventListener("pointerdown",e=>{ if(!e.target.closest("#moreMenu,#moreBtn")) showMore(false); },true);
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape" && !$("#moreMenu").hidden){ showMore(false); $("#moreBtn").focus(); } });
 // Modals were mouse-only: backdrop click or the Close button. Escape closes the
 // last-opened one, matching what the backdrop click already does.
 document.addEventListener("keydown",e=>{
@@ -17,7 +75,7 @@ document.addEventListener("keydown",e=>{
   const open=$$(".modal-bg.on");
   if(!open.length) return;
   const top=open[open.length-1];
-  top.classList.remove("on");
+  closeModal(top.id);
   // The notice can sit over the mapping dialog; closing it keeps the edit.
   if(top.id==="pasteModal" || top.id==="mapModal"){ pasteEditingId=null; mapEditingId=null; }
 });
@@ -38,7 +96,7 @@ $("#fileInput").addEventListener("change",e=>{
 });
 $("#btnPaste").addEventListener("click",()=>{ pasteEditingId=null;
   $("#pText").value=""; $("#pErr").textContent="";
-  $("#pasteModalTitle").textContent="Paste a table"; $("#pOk").textContent="Continue →";
+  $("#pasteModalTitle").textContent="Paste a Table"; $("#pOk").textContent="Continue";
   openModal("pasteModal"); });
 $("#pOk").addEventListener("click",()=>{
   const txt=$("#pText").value.trim();
@@ -57,12 +115,14 @@ $$("[data-sample]").forEach(b=>b.addEventListener("click",()=>{
 }));
 // Removing data cannot be undone, so both ask first, as PyMappr does.
 $("#btnClear").addEventListener("click",()=>{
-  if(datasets.length && !confirm(`Remove all ${datasets.length} dataset${datasets.length!==1?"s":""}?`)) return;
-  datasets=[]; selId=null; renderDatasetList(); syncStylePanel(); render(); });
+  if(!datasets.length) return;
+  showAlert(datasets.length>1 ? `Remove all ${datasets.length} datasets?` : `Remove “${datasets[0].name}”?`,
+    "This can’t be undone.", "Remove", ()=>{
+      datasets=[]; selId=null; renderDatasetList(); syncStylePanel(); render(); }); });
 $("#btnRemove").addEventListener("click",()=>{ const ds=selectedDataset(); if(!ds) return;
-  if(!confirm(`Remove the dataset “${ds.name}”?`)) return;
-  datasets=datasets.filter(d=>d.id!==ds.id); selId=datasets[0]?datasets[0].id:null;
-  renderDatasetList(); syncStylePanel(); render(); });
+  showAlert(`Remove “${ds.name}”?`, "This can’t be undone.", "Remove", ()=>{
+    datasets=datasets.filter(d=>d.id!==ds.id); selId=datasets[0]?datasets[0].id:null;
+    renderDatasetList(); syncStylePanel(); render(); }); });
 
 // combine columns
 function combineChoice(){
@@ -114,7 +174,7 @@ $("#cOk").addEventListener("click",()=>{
 let pendingParsed=null, pendingText="", editingId=null, mapEditingId=null, pasteEditingId=null;
 function startMapping(text, name, editId){
   const parsed=parseDelimited(text);
-  if(!parsed.columns.length){ alert("No rows found in that file."); return; }
+  if(!parsed.columns.length){ showAlert("No rows found", "That file has no table MiniMappr can read."); return; }
   pendingText=text;
   mapEditingId = editId!=null ? editId : null;
   const editing = mapEditingId!=null;
@@ -122,8 +182,8 @@ function startMapping(text, name, editId){
   $("#mapHeaders").checked=parsed.headers;
   fillMappingRows(parsed);
   $("#mapErr").textContent="";
-  $("#mapModalTitle").textContent = editing ? "Edit dataset" : "Map columns";
-  $("#mapOk").textContent = editing ? "Save changes" : "Add dataset";
+  $("#mapModalTitle").textContent = editing ? "Edit Dataset" : "Map Columns";
+  $("#mapOk").textContent = editing ? "Save Changes" : "Add Dataset";
   openModal("mapModal");
 }
 // Whether the first row names the columns is guessed on import; ticking the
@@ -211,7 +271,7 @@ function flashStage(msg){
 $("#btnManual").addEventListener("click",()=>{ editingId=null; fillSelect($("#mMarker"),MARKERS,"Circle");
   $("#mLegend").value=""; $("#mText").value=""; $("#mSize").value=30; $("#mColor").value="#d62728";
   $("#mOrder").value="latlon"; $("#mErr").textContent="";
-  $("#manualModalTitle").textContent="Manual coordinate entry"; $("#mOk").textContent="Add points";
+  $("#manualModalTitle").textContent="Enter Points"; $("#mOk").textContent="Add Points";
   openModal("manualModal"); });
 $("#mOk").addEventListener("click",()=>{
   const legend=$("#mLegend").value.trim();
@@ -264,7 +324,10 @@ function parseManualLines(text, order, legend){
 $("#btnPlace").addEventListener("click",()=>{
   placeMode=!placeMode;
   if(placeMode) placeDsId=null;   // re-resolve target on the next click
-  $("#btnPlace").classList.toggle("on", placeMode);
+  for(const b of [$("#btnPlace"), $("#toolPlace")]) b.classList.toggle("on", placeMode);
+  $("#toolPlace").setAttribute("aria-pressed", placeMode);
+  $("#stage").classList.toggle("placing", placeMode);
+  if(placeMode) flashStage("Click the map to add points. Click Place Points again to stop.");
   $("#placeHint").style.display = placeMode ? "block":"none";
   svg.style.cursor = placeMode ? "crosshair" : "";
 });
@@ -275,13 +338,13 @@ $("#btnEdit").addEventListener("click",()=>{
     fillSelect($("#mMarker"),MARKERS, ds.base.marker);
     $("#mLegend").value=ds.name; $("#mText").value=m.text||""; $("#mOrder").value=m.order||"latlon";
     $("#mSize").value=ds.base.size; $("#mColor").value=ds.base.color; $("#mErr").textContent="";
-    $("#manualModalTitle").textContent="Edit points"; $("#mOk").textContent="Save changes";
+    $("#manualModalTitle").textContent="Edit Points"; $("#mOk").textContent="Save Changes";
     editingId=ds.id; openModal("manualModal");
   } else {
     // Imported data: reopen its table as editable CSV, then remap the columns.
     pasteEditingId=ds.id;
     $("#pText").value=parsedToCsv(datasetToParsed(ds)); $("#pErr").textContent="";
-    $("#pasteModalTitle").textContent="Edit dataset"; $("#pOk").textContent="Continue →";
+    $("#pasteModalTitle").textContent="Edit Dataset"; $("#pOk").textContent="Continue";
     openModal("pasteModal");
   }
 });
@@ -290,11 +353,11 @@ $("#btnEdit").addEventListener("click",()=>{
 $("#groupBy").addEventListener("change",e=>{ const ds=selectedDataset(); ds.groupBy=e.target.value||null;
   ds.overrides={}; renderGroupOverrides(ds); render(); });
 $("#colorBy").addEventListener("change",e=>{ const ds=selectedDataset(); ds.colorBy=e.target.value||null;
-  ds.overrides={}; render(); });
+  ds.overrides={}; renderGroupOverrides(ds); render(); });
 $("#symbolBy").addEventListener("change",e=>{ const ds=selectedDataset(); ds.symbolBy=e.target.value||null;
   ds.overrides={}; renderGroupOverrides(ds); render(); });
 $("#varySymbols").addEventListener("change",e=>{ const ds=selectedDataset(); ds.varySymbols=e.target.checked;
-  ds.overrides={}; render(); });
+  ds.overrides={}; renderGroupOverrides(ds); render(); });
 // The palette is map-wide: clearing every dataset's overrides would throw
 // away colours the user pinned, so only the auto-assigned styles change.
 // White points vanish inside a white outline, so a palette with white in it
@@ -305,6 +368,7 @@ $("#paletteSel").addEventListener("change",e=>{
     opts.pointEdgeColor="#000000"; $("#pointEdgeColor").value="#000000";
     flashStage("Point outline set to black so white points stay visible.");
   }
+  if(selectedDataset()) renderGroupOverrides(selectedDataset());
   render();
 });
 // The column a grouping column is built on, or "": Genus under a combined
@@ -349,12 +413,16 @@ $("#btnPublication").addEventListener("click",()=>{
   opts.exportDpi=PUBLICATION_DPI;
   [opts.exportWidth, opts.exportUnit]=PUBLICATION_WIDTH;
   syncMapControls(); syncStylePanel(); render();
-  flashStage(`Applied the publication style. Export below at ${PUBLICATION_WIDTH.join(" ")} wide and ${PUBLICATION_DPI} DPI.`);
+  flashStage(`Applied the publication style. Export at ${PUBLICATION_WIDTH.join(" ")} wide and ${PUBLICATION_DPI} DPI.`);
 });
-$("#baseMarker").addEventListener("change",e=>{ const ds=selectedDataset(); ds.base.marker=e.target.value; render(); });
-$("#baseColor").addEventListener("input",e=>{ const ds=selectedDataset(); ds.base.color=e.target.value; render(); });
+$("#baseMarker").addEventListener("change",e=>{ const ds=selectedDataset(); ds.base.marker=e.target.value;
+  renderGroupOverrides(ds); render(); });
+$("#baseColor").addEventListener("input",e=>{ const ds=selectedDataset(); ds.base.color=e.target.value;
+  renderGroupOverrides(ds); render(); });
 $("#sizeRange").addEventListener("input",e=>{ const ds=selectedDataset(); ds.base.size=+e.target.value;
   $("#sizeVal").textContent=e.target.value; render(); });
+// The rows show the size too; rebuilding a long list at each step would make the drag stutter.
+$("#sizeRange").addEventListener("change",()=>renderGroupOverrides(selectedDataset()));
 $("#opacityRange").addEventListener("input",e=>{ const ds=selectedDataset(); ds.opacity=+e.target.value;
   $("#opacityVal").textContent=(+e.target.value).toFixed(2); render(); });
 $("#resetStyles").addEventListener("click",()=>{ const ds=selectedDataset(); if(!ds) return;
@@ -434,6 +502,7 @@ for(const [id,kind,fallback] of [...LEGEND_CONTROLS, ...MAP_CONTROLS]){
     } else opts[id]=e.target.value;
     // Choosing a preset position discards any manual (dragged) placement.
     if(id==="legPos") legendDrag=null;
+    if((id==="legHierarchy" || id==="legSymbolColor") && selectedDataset()) renderGroupOverrides(selectedDataset());
     if(id==="scalePos") opts.scaleAnchor=null;
     if(id==="insetPos") opts.insetAnchor=null;
     // Switching units keeps the print size, not the number.
@@ -459,15 +528,70 @@ $("#insetFromView").addEventListener("click",()=>{
   render();
   flashStage("The inset now shows this view. Zoom out to see it as a close-up.");
 });
-// Controls that only apply in some states are greyed out in the others.
-function syncControlStates(){
-  $("#scaleFixed").disabled = opts.scaleLengthMode!=="fixed";
-  $("#scaleReset").disabled = !opts.scaleAnchor;
-  $("#insetZoomOut").disabled = opts.insetRegion!=="around";
-  for(const id of INSET_EXTENT_IDS) $("#"+id).disabled = opts.insetRegion!=="custom";
-  $("#insetReset").disabled = !opts.insetAnchor;
-  $("#exportDpi").disabled = opts.exportFormat==="svg";
+// Controls that would do nothing as things stand are greyed out. `resolved`
+// is the render's list of drawn datasets, each with its resolved groups.
+function syncControlStates(resolved){
+  const enable=(on,...ids)=>{ for(const id of ids) $("#"+id).disabled=!on; };
+  const ds=selectedDataset();
+  if(ds){
+    const drawn=resolved.find(r=>r.ds===ds), res=drawn ? drawn.res : resolveGroups(ds);
+    const single=!ds.symbolBy && !ds.colorBy && res.groups.length<=1;
+    enable(!ds.symbolBy, "groupBy");
+    // Left over from a grouping since removed, it still colors the points, so it can be cleared.
+    enable(!!(ds.groupBy || ds.symbolBy || ds.colorBy), "colorBy");
+    enable(!ds.symbolBy && !ds.colorBy && !single, "varySymbols");
+    enable(single || (!ds.symbolBy && !ds.colorBy && !ds.varySymbols), "baseMarker");
+    enable(single, "baseColor");
+    enable(Object.keys(ds.overrides).length>0, "resetStyles");
+  }
+  enable(datasets.length>0, "btnClear");
+  enable(opts.pointEdgeWidth>0, "pointEdgeColor");
+  enable(view.k<12, "zoomIn"); enable(view.k>1, "zoomOut", "zoomReset");
+
+  const pd=currentProjDef();
+  enable(!pd.globe, "extent");                    // the globe always shows a whole side
+  enable(!pd.lambert || pd.azimuthal, "centerLat");   // a cone is turned by longitude alone
+  enable(opts.showLand, "landColor");
+  enable(opts.showBorders || opts.showCoast, "lineWidth");
+  enable(opts.graticule>0 && opts.projection==="Equirectangular", "gridHideLabels");
+  enable(datasets.some(d=>d.rows.some(r=>r.label)), "showLabels");
+  enable(opts.compass, "compassPos", "compassStyle", "compassSize");
+  enable(opts.scaleBar, "scaleUnits", "scalePos", "scaleStyle", "scaleLengthMode");
+  enable(opts.scaleBar && opts.scaleLengthMode==="fixed", "scaleFixed");
+  enable(opts.scaleBar && !!opts.scaleAnchor, "scaleReset");
+
+  // A globe is drawn whole, so it takes no area. Use Current View switches the
+  // inset on by itself. Country uses the area around the map out at sea.
+  const area=opts.insetProjection!=="Globe", region=opts.insetRegion;
+  enable(area, "insetFromView");
+  enable(opts.insetShow && area, "insetRegion");
+  enable(opts.insetShow, "insetProjection", "insetPos", "insetSize", "insetCountries",
+    "insetLand", "insetPoints", "insetBox", "insetOcean");
+  enable(opts.insetShow && area && (region==="around" || region==="country"), "insetZoomOut");
+  enable(opts.insetShow && area && region==="custom", ...INSET_EXTENT_IDS);
+  enable(opts.insetShow && opts.insetBox, "insetBoxColor");
+  enable(opts.insetShow && !!opts.insetAnchor, "insetReset");
+
+  const leg=opts.legShow, attr=resolved.filter(r=>r.res.mode==="attr");
+  const nested=attr.some(r=>r.res.nested);
+  for(const [id] of LEGEND_CONTROLS) if(id!=="legShow") enable(leg, id);
+  // Nesting also decides the shapes on the map, with or without a legend.
+  enable(attr.some(r=>r.ds.colorBy), "legHierarchy");
+  enable(leg && opts.legCounts, "legCountFormat");
+  enable(leg && nested && opts.legSectionTitles, "legTitleSeparator");
+  enable(leg && opts.legSectionTitles && resolved.length>1, "legDatasetPrefix");
+  enable(leg && nested, "legEmptyGroups", "legIndent", "legBoldGroups", "legGroupSpacer", "legGroupSwatch");
+  enable(leg && attr.some(r=>!r.res.nested), "legSymbolColor");
+  enable(leg && opts.legCols>1, "legColSpacing");
+  enable(leg && opts.legFrame, "legFrameColor", "legFrameAlpha", "legFrameEdge", "legFrameWidth");
+  enable(leg && (opts.legFrame || opts.legShadow), "legRadius");
+
+  enable(opts.exportFormat!=="svg", "exportDpi");
   updateExportReadout();
+  paintSliders();
 }
-
-
+// The blue part of each slider's track, which WebKit cannot draw by itself.
+function paintSliders(){
+  for(const r of $$("input[type=range]"))
+    r.style.setProperty("--fill", (r.value-r.min)/(r.max-r.min)*100+"%");
+}

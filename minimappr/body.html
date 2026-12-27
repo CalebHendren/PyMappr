@@ -1,22 +1,89 @@
+<!-- The line icons, drawn after PyMappr's (pymappr/ui/icons.py): SF Symbols may
+     not be used outside Apple's platforms. -->
+<svg id="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-add-data" viewBox="0 0 24 24"><path d="M11.5 20.5H4v-17h16v8M4 9h16M4 14.5h7.5M10 9v11.5M18 14.5v7M14.5 18h7"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><path d="M8.5 5H5v16h14V5h-3.5M8.5 3h7v4h-7zM8.5 12h7M8.5 16h7"/></symbol>
+  <symbol id="i-add-points" viewBox="0 0 24 24"><path d="M10 21l-3.8-5.6-1.8-4-.2-3 1.2-3 2.2-1.8L10 3l2.4.6 2.2 1.8 1.2 3-.2 2.8M10 21l2.4-3.4M18 14.5v7M14.5 18h7"/><circle cx="10" cy="8.8" r="2.4"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5l9-8 9 8M5.5 9.6v10.9h13V9.6M10 20.5v-6h4v6"/></symbol>
+  <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15.2 15.2L21 21M7 10h6"/></symbol>
+  <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15.2 15.2L21 21M7 10h6M10 7v6"/></symbol>
+  <symbol id="i-place" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v6M12 15.5v6M2.5 12h6M15.5 12h6"/></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24"><path d="M8.5 9.5H5V21h14V9.5h-3.5M12 15V2.8M8.4 6.2L12 2.6l3.6 3.6"/></symbol>
+  <symbol id="i-inspector" viewBox="0 0 24 24"><path d="M3 4.5h18v15H3zM14.5 4.5v15M17 8h1.6M17 11h1.6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h.01M12 12h.01M16 12h.01" stroke-width="2.2"/></symbol>
+</svg>
 <div id="app">
-  <header id="top">
-    <div class="brand">
-      <span class="logo"><span class="min">Mini</span>Mappr</span>
-      <span class="tag">a lite, in-browser edition of PyMappr</span>
+  <header id="toolbar">
+    <div class="tools left">
+      <h1>MiniMappr</h1>
+      <button type="button" class="tool" data-press="btnCsv" title="Add points from a CSV or TSV file" aria-label="Add data">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-add-data"/></svg><span>Add Data</span></button>
+      <button type="button" class="tool wide" data-press="btnPaste" title="Paste a table of points" aria-label="Paste table">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paste"/></svg><span>Paste Table</span></button>
+      <button type="button" class="tool" data-press="btnManual" title="Type or paste coordinates" aria-label="Enter points">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-add-points"/></svg><span>Enter Points</span></button>
     </div>
-    <span class="spacer"></span>
-    <select id="themeSelect" class="themesel" aria-label="Colour theme">
-      <option value="system">System theme</option>
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
-    </select>
-    <button type="button" class="pill ghost" id="resetAll" title="Remove all data and restore default settings">Reset</button>
-    <a class="pill ghost" id="aboutBtn" href="#">About</a>
-    <a class="pill primary" href="https://github.com/CalebHendren/PyMappr/releases" target="_blank" rel="noopener">Get full PyMappr ↓</a>
+    <div class="tools" role="group" aria-label="Map">
+      <button type="button" class="tool" id="zoomReset" title="Show the whole map (0)" aria-label="Show the whole map">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Whole Map</span></button>
+      <button type="button" class="tool" id="zoomOut" title="Zoom out (−)" aria-label="Zoom out">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-zoom-out"/></svg><span>Zoom Out</span></button>
+      <button type="button" class="tool" id="zoomIn" title="Zoom in (+)" aria-label="Zoom in">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-zoom-in"/></svg><span>Zoom In</span></button>
+      <button type="button" class="tool" id="toolPlace" data-press="btnPlace" title="Click the map to add points" aria-label="Place points on the map" aria-pressed="false">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-place"/></svg><span>Place Points</span></button>
+    </div>
+    <div class="tools right">
+      <button type="button" class="tool" id="toolExport" title="Save the map as an image, PDF or SVG" aria-label="Export">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-export"/></svg><span>Export</span></button>
+      <button type="button" class="tool on" id="toolInspector" title="Show or hide the inspector" aria-label="Inspector" aria-pressed="true">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-inspector"/></svg><span>Inspector</span></button>
+      <button type="button" class="tool" id="moreBtn" title="Appearance, reset and about" aria-label="More" aria-expanded="false" aria-controls="moreMenu">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more"/></svg><span>More</span></button>
+      <div id="moreMenu" hidden>
+        <div class="appearance"><label for="themeSelect">Appearance</label>
+          <select id="themeSelect">
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select></div>
+        <hr>
+        <button type="button" class="item" id="resetAll">Reset MiniMappr…</button>
+        <hr>
+        <a class="item narrow" href="https://github.com/CalebHendren/PyMappr/releases" target="_blank" rel="noopener">Get PyMappr for Desktop</a>
+        <button type="button" class="item" id="aboutBtn">About MiniMappr</button>
+      </div>
+    </div>
   </header>
 
   <main>
-    <aside id="side">
+    <div id="stage">
+      <div id="mapwrap">
+        <svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div id="stagenotes" role="status" hidden></div>
+        <div class="hint" id="emptyHint">
+          <div class="lead">Put Your Points on the Map</div>
+          <p>Add a CSV, paste a table or type coordinates.</p>
+          <div class="btnrow">
+            <button type="button" class="btn" data-sample="beetles">Try a Sample</button>
+            <button type="button" class="btn pri" data-press="btnCsv">Add Data File…</button>
+          </div>
+        </div>
+      </div>
+      <!-- under the map, so neither covers a corner the legend, compass or
+           scale bar may use: the filter (which values of the selected dataset
+           are drawn) and the status bar -->
+      <div id="filterbar" hidden>
+        <label for="filterCol" class="lbl">Filter by</label>
+        <select id="filterCol"></select>
+        <button class="btn sm" id="filterAll" disabled>All</button>
+        <button class="btn sm" id="filterNone" disabled>None</button>
+        <div id="filterVals" aria-label="Values to show"></div>
+      </div>
+      <div id="stagebar" role="status"></div>
+    </div>
+
+    <aside id="side" aria-label="Inspector">
       <nav id="tabs">
         <button data-tab="data" class="active">Data</button>
         <button data-tab="style">Style</button>
@@ -32,15 +99,15 @@
             <summary>Add points</summary>
             <div class="body">
               <div class="btnrow">
-                <button class="btn pri" id="btnCsv">Add CSV / TSV…</button>
-                <button class="btn" id="btnPaste">Paste table…</button>
+                <button class="btn pri" id="btnCsv">Add Data File…</button>
+                <button class="btn" id="btnPaste">Paste Table…</button>
               </div>
-              <div class="btnrow" style="margin-top:7px">
-                <button class="btn" id="btnManual">Manual entry…</button>
-                <button class="btn" id="btnPlace">Place on map</button>
+              <div class="btnrow">
+                <button class="btn" id="btnManual">Enter Points…</button>
+                <button class="btn" id="btnPlace">Place Points</button>
               </div>
               <p class="hintline" id="placeHint" style="display:none">Click the
-                map to drop points into a manual dataset. Click <b>Place on map</b>
+                map to drop points into a manual dataset. Click <b>Place Points</b>
                 again to stop.</p>
               <input type="file" id="fileInput" accept=".csv,.tsv,.txt" style="display:none">
               <label class="block">Or load a sample dataset</label>
@@ -58,13 +125,13 @@
             <summary>Datasets</summary>
             <div class="body">
               <div id="dslist"><div id="dsempty">No data yet. Add a CSV, paste a table, or load a sample.</div></div>
-              <div class="btnrow" style="margin-top:8px">
+              <div class="btnrow">
                 <button class="btn sm" id="btnEdit" disabled>Edit…</button>
                 <button class="btn sm" id="btnRemove" disabled>Remove</button>
-                <button class="btn sm" id="btnClear">Clear all</button>
+                <button class="btn sm" id="btnClear" disabled>Clear All</button>
               </div>
-              <div class="btnrow" style="margin-top:7px">
-                <button class="btn sm" id="btnCombine" disabled>Combine columns…</button>
+              <div class="btnrow">
+                <button class="btn sm" id="btnCombine" disabled>Combine Columns…</button>
               </div>
               <p class="hintline">Combine columns joins e.g. Genus and Species into one
                 column and groups by it, so a legend row reads <i>Eleusis chapadensis</i>.</p>
@@ -74,7 +141,16 @@
 
         <!-- style tab -->
         <section class="tabpage" data-page="style">
-          <p class="muted" id="styleFor" style="margin:8px 2px">Select a dataset to style it.</p>
+          <details class="sec" open>
+            <summary>Publication style</summary>
+            <div class="body">
+              <button class="btn full" id="btnPublication">Apply Publication Style</button>
+              <p class="hintline">For every dataset: black &amp; white points with black outlines and
+                varied shapes, a plain boxed legend with italic names, and 600 DPI export. Entries
+                restyled under <b>Per-group overrides</b> keep their styling.</p>
+            </div>
+          </details>
+          <p class="muted" id="styleFor" style="margin:14px 4px 0">Select a dataset to style it.</p>
           <div id="styleControls" style="display:none">
             <details class="sec" open>
               <summary>Grouping</summary>
@@ -85,21 +161,10 @@
                   <select id="colorBy" class="grow"></select></div>
                 <div class="row"><label class="lbl grow">Symbol by</label>
                   <select id="symbolBy" class="grow"></select></div>
-                <p class="hintline">Setting <b>Symbol by</b> builds a compact colour + symbol legend
-                  (e.g. colour by Family, symbol by Genus).</p>
+                <p class="hintline"><b>Symbol by</b> takes the place of Group by and builds a compact
+                  color and symbol legend, e.g. color by Family, symbol by Genus. Color by needs
+                  one of the two.</p>
                 <label class="check"><input type="checkbox" id="varySymbols"> Vary symbols per group</label>
-                <div class="row"><label class="lbl grow">Palette</label>
-                  <select id="paletteSel" class="grow">
-                    <option value="Default">Default</option>
-                    <option value="Colourblind safe (Okabe-Ito)">Colourblind safe (Okabe-Ito)</option>
-                    <option value="Black &amp; white">Black &amp; white</option>
-                  </select></div>
-                <div class="row"><label class="lbl grow">Point outline</label>
-                  <input type="color" id="pointEdgeColor" value="#ffffff" aria-label="Point outline colour">
-                  <input type="number" id="pointEdgeWidth" min="0" max="3" step="0.1" value="0.5"
-                    style="width:64px" aria-label="Point outline width" title="Width in pt (0 = none)"></div>
-                <p class="hintline">The outline keeps overlapping points apart. Use a black one with
-                  <b>Black &amp; white</b>, whose white points need it.</p>
               </div>
             </details>
 
@@ -108,15 +173,16 @@
               <div class="body">
                 <div class="row"><label class="lbl grow">Base shape</label>
                   <select id="baseMarker" class="grow"></select></div>
-                <div class="row"><label class="lbl">Base colour</label>
-                  <input type="color" id="baseColor"><span class="grow"></span>
-                  <label class="lbl">Size</label><span id="sizeVal" class="valbadge">30</span></div>
+                <div class="row"><label class="lbl grow">Base color</label>
+                  <input type="color" id="baseColor"></div>
+                <div class="row"><label class="lbl grow">Size</label>
+                  <span id="sizeVal" class="valbadge">30</span></div>
                 <input type="range" id="sizeRange" min="6" max="200" step="2" value="30">
                 <div class="row"><label class="lbl grow">Opacity</label>
                   <span id="opacityVal" class="valbadge">1.0</span></div>
                 <input type="range" id="opacityRange" min="0.1" max="1" step="0.05" value="1">
-                <p class="hintline">Base colour/shape apply when a single group is shown; grouped
-                  datasets get palette colours automatically.</p>
+                <p class="hintline">Grouped points take their colors from the palette, so the
+                  base color is for ungrouped data.</p>
               </div>
             </details>
 
@@ -124,10 +190,28 @@
               <summary>Per-group overrides</summary>
               <div class="body">
                 <div id="groupList" class="muted">Group the data to fine-tune each entry.</div>
-                <button class="btn sm" id="resetStyles" style="margin-top:8px">Reset group styles</button>
+                <button class="btn sm" id="resetStyles" style="margin-top:8px">Reset Group Styles</button>
               </div>
             </details>
           </div>
+
+          <details class="sec" open>
+            <summary>Points (all datasets)</summary>
+            <div class="body">
+              <div class="row"><label class="lbl grow">Palette</label>
+                <select id="paletteSel" class="grow">
+                  <option value="Default">Default</option>
+                  <option value="Colourblind safe (Okabe-Ito)">Colorblind safe (Okabe-Ito)</option>
+                  <option value="Black &amp; white">Black &amp; white</option>
+                </select></div>
+              <div class="row"><label class="lbl grow">Outline</label>
+                <input type="color" id="pointEdgeColor" value="#ffffff" aria-label="Point outline color">
+                <input type="number" id="pointEdgeWidth" min="0" max="3" step="0.1" value="0.5"
+                  style="width:64px" aria-label="Point outline width" title="Width in pt (0 = none)"></div>
+              <p class="hintline">The outline keeps overlapping points apart. Use a black one with
+                <b>Black &amp; white</b>, whose white points need it.</p>
+            </div>
+          </details>
         </section>
 
         <!-- map tab -->
@@ -140,12 +224,11 @@
               <div class="row"><label class="lbl grow">Projection</label>
                 <select id="projection" class="grow"></select></div>
               <div id="originRow" style="display:none">
-                <div class="row"><label class="lbl grow">Centre longitude</label>
+                <div class="row"><label class="lbl grow">Center longitude</label>
                   <input type="number" id="centerLon" step="5" style="width:96px"></div>
-                <div class="row"><label class="lbl grow">Centre latitude</label>
+                <div class="row"><label class="lbl grow">Center latitude</label>
                   <input type="number" id="centerLat" step="5" style="width:96px"></div>
-                <p class="hintline">Centre for the Globe and Lambert projections. Scroll or
-                use + and − to zoom; drag to pan.</p>
+                <p class="hintline">The point the map is centered on. Dragging the globe spins it.</p>
               </div>
               <label class="block">Orientation</label>
               <div class="seg" id="orientSeg">
@@ -159,16 +242,26 @@
             <summary>Basemap</summary>
             <div class="body">
               <label class="check"><input type="checkbox" id="showLand" checked> Land fill</label>
-              <div class="row"><label class="lbl">Land colour</label><input type="color" id="landColor" value="#ffffff"></div>
+              <div class="row"><label class="lbl grow">Land color</label><input type="color" id="landColor" value="#ffffff"></div>
               <label class="check"><input type="checkbox" id="showBorders" checked> Country borders</label>
               <label class="check"><input type="checkbox" id="showCoast" checked> Coastlines</label>
+              <div class="row"><label class="lbl grow">Line weight</label>
+                <span id="lwVal" class="valbadge">1.0</span></div>
+              <input type="range" id="lineWidth" min="0.25" max="3" step="0.25" value="1">
               <label class="block">Ocean</label>
               <div class="seg" id="oceanSeg">
                 <button data-ocean="none" class="on">None</button>
                 <button data-ocean="grey">Grey</button>
                 <button data-ocean="blue">Blue</button>
               </div>
-              <label class="block">Graticule (grid)</label>
+              <div class="row"><label class="lbl grow">Background</label><input type="color" id="matColor" value="#ffffff"></div>
+            </div>
+          </details>
+
+          <details class="sec" open>
+            <summary>Grid</summary>
+            <div class="body">
+              <label class="block">Spacing</label>
               <div class="seg" id="gratSeg">
                 <button data-grat="0" class="on">Off</button>
                 <button data-grat="1">1°</button>
@@ -184,11 +277,20 @@
           </details>
 
           <details class="sec">
-            <summary>Decorations</summary>
+            <summary>Title and point labels</summary>
             <div class="body">
               <label class="block">Map title</label>
               <input type="text" id="mapTitle" placeholder="(optional)">
-              <label class="check"><input type="checkbox" id="showCompass"> Compass (north arrow)</label>
+              <label class="check"><input type="checkbox" id="showLabels"> Show point labels</label>
+              <p class="hintline">Labels come from a column imported as Label, or from the text after
+                a typed point.</p>
+            </div>
+          </details>
+
+          <details class="sec">
+            <summary>Compass and scale bar</summary>
+            <div class="body">
+              <label class="check"><input type="checkbox" id="showCompass"> Show compass (north arrow)</label>
               <div class="subopts">
                 <div class="row"><label class="lbl grow">Position</label>
                   <select id="compassPos" class="grow">
@@ -205,11 +307,11 @@
                 <div class="row"><label class="lbl grow">Size</label>
                   <input type="number" id="compassSize" min="0.5" max="3" step="0.1" value="1" style="width:74px"></div>
               </div>
-              <label class="check"><input type="checkbox" id="showScaleBar"> Scale bar</label>
+              <label class="check"><input type="checkbox" id="showScaleBar"> Show scale bar</label>
               <div class="subopts">
                 <div class="row"><label class="lbl grow">Units</label>
                   <select id="scaleUnits" class="grow">
-                    <option value="km">Kilometres</option>
+                    <option value="km">Kilometers</option>
                     <option value="mi">Miles</option>
                     <option value="both">Both</option>
                   </select></div>
@@ -232,15 +334,10 @@
                   </select>
                   <input type="number" id="scaleFixed" min="0.1" max="100000" step="10" value="100"
                     style="width:90px" aria-label="Fixed length, in the chosen units" disabled></div>
-                <button class="btn sm" id="scaleReset" disabled>Reset position</button>
+                <button class="btn sm" id="scaleReset" disabled>Reset Position</button>
                 <p class="hintline">Drag the bar to place it; double-click it to snap back. On a
                   world map the scale changes with latitude; the bar is accurate where it stands.</p>
               </div>
-              <label class="check"><input type="checkbox" id="showLabels"> Point labels (from a Label column)</label>
-              <div class="row"><label class="lbl">Background</label><input type="color" id="matColor" value="#ffffff"></div>
-              <div class="row"><label class="lbl grow">Border weight</label>
-                <span id="lwVal" class="valbadge">1.0</span></div>
-              <input type="range" id="lineWidth" min="0.25" max="3" step="0.25" value="1">
             </div>
           </details>
 
@@ -272,7 +369,7 @@
                 <input type="number" id="insetLatMin" min="-90" max="90" step="1" value="" style="width:90px"></div>
               <div class="row"><label class="lbl grow" for="insetLatMax">North lat</label>
                 <input type="number" id="insetLatMax" min="-90" max="90" step="1" value="" style="width:90px"></div>
-              <button class="btn sm" id="insetFromView">Use current view</button>
+              <button class="btn sm" id="insetFromView">Use Current View</button>
               <div class="row"><label class="lbl grow">Projection</label>
                 <select id="insetProjection" class="grow">
                   <option value="same">Same as map</option>
@@ -299,11 +396,11 @@
                   <option value="grey">Grey</option>
                   <option value="blue">Blue</option>
                 </select></div>
-              <div class="row"><label class="lbl">Box colour</label><input type="color" id="insetBoxColor" value="#d62728"></div>
-              <button class="btn sm" id="insetReset" disabled>Reset position</button>
+              <div class="row"><label class="lbl grow">Box color</label><input type="color" id="insetBoxColor" value="#d62728"></div>
+              <button class="btn sm" id="insetReset" disabled>Reset Position</button>
               <p class="hintline">A wider area marks the map's view with the box; a smaller one
                 (Custom) is boxed on the map instead. To show a close-up, zoom in on the area,
-                click Use current view, and zoom back out. Drag the inset to place it;
+                click Use Current View, and zoom back out. Drag the inset to place it;
                 double-click it to snap back.</p>
             </div>
           </details>
@@ -317,15 +414,15 @@
               <label class="check"><input type="checkbox" id="legShow" checked> Show legend</label>
               <div class="row"><label class="lbl grow">Position</label>
                 <select id="legPos" class="grow">
-                  <option value="best">Best (covers the fewest points)</option>
+                  <option value="best">Best (automatic)</option>
                   <option value="tr">Top right</option>
-                  <option value="tc">Top centre</option>
+                  <option value="tc">Top center</option>
                   <option value="tl">Top left</option>
-                  <option value="cr">Centre right</option>
-                  <option value="cc">Centre</option>
-                  <option value="cl">Centre left</option>
+                  <option value="cr">Center right</option>
+                  <option value="cc">Center</option>
+                  <option value="cl">Center left</option>
                   <option value="br">Bottom right</option>
-                  <option value="bc">Bottom centre</option>
+                  <option value="bc">Bottom center</option>
                   <option value="bl">Bottom left</option>
                 </select></div>
               <label class="block">Title <span class="muted">(blank = grouping column)</span></label>
@@ -344,7 +441,7 @@
                   <option value="always">Always nest</option>
                   <option value="never">Never nest</option>
                 </select></div>
-              <p class="hintline">Nesting also lets shapes repeat across colour groups,
+              <p class="hintline">Nesting also lets shapes repeat across color groups,
                 so a hierarchy needs fewer of them.</p>
               <div class="row"><label class="lbl grow">Order</label>
                 <select id="legOrder" class="grow">
@@ -356,7 +453,7 @@
                   <option value="manual">Manual</option>
                 </select></div>
               <p class="hintline">Manual order comes from the arrows beside each
-                entry under <b>Style &rarr; Per-entry</b>.</p>
+                entry under <b>Style &rarr; Per-group overrides</b>.</p>
               <label class="check"><input type="checkbox" id="legCounts"> Show point counts</label>
               <div class="row"><label class="lbl grow">Counts look like</label>
                 <select id="legCountFormat" class="grow">
@@ -390,10 +487,11 @@
                   <option value="child">Match first child</option>
                   <option value="none">No swatch</option>
                 </select></div>
-              <div class="row"><label class="lbl grow">Crossed symbol colour</label>
+              <div class="row"><label class="lbl grow">Crossed symbol color</label>
                 <input type="color" id="legSymbolColor" value="#555555"></div>
-              <p class="hintline">The symbol colour is used only when the columns cross,
-                where a shape appears in every colour.</p>
+              <p class="hintline">The symbol color is used only when the columns cross,
+                where a shape appears in every color; the rest only when they nest, such as Genus
+                and Species.</p>
             </div>
           </details>
 
@@ -402,8 +500,6 @@
             <div class="body">
               <div class="row"><label class="lbl grow">Columns</label>
                 <input type="number" id="legCols" min="1" max="6" step="1" value="1" style="width:74px"></div>
-              <p class="hintline">Sizes are points on the printed map; the spacings below are
-                fractions of the font size, as in PyMappr.</p>
               <div class="row"><label class="lbl grow">Column spacing</label>
                 <input type="number" id="legColSpacing" min="0" max="10" step="0.1" value="2" style="width:74px"></div>
               <div class="row"><label class="lbl grow">Marker scale</label>
@@ -416,6 +512,7 @@
                 <input type="number" id="legSwatchGap" min="0" max="4" step="0.1" value="0.8" style="width:74px"></div>
               <div class="row"><label class="lbl grow">Inner padding</label>
                 <input type="number" id="legPad" min="0" max="4" step="0.1" value="0.4" style="width:74px"></div>
+              <p class="hintline">Widths and spacings are fractions of the font size, as in PyMappr.</p>
             </div>
           </details>
 
@@ -452,13 +549,13 @@
                 </select></div>
               <div class="row"><label class="lbl grow">Title align</label>
                 <select id="legTitleAlign" class="grow">
-                  <option value="center">Centre</option>
+                  <option value="center">Center</option>
                   <option value="left">Left</option>
                   <option value="right">Right</option>
                 </select></div>
-              <div class="row"><label class="lbl grow">Label colour</label>
+              <div class="row"><label class="lbl grow">Label color</label>
                 <input type="color" id="legLabelColor" value="#000000"></div>
-              <div class="row"><label class="lbl grow">Title colour</label>
+              <div class="row"><label class="lbl grow">Title color</label>
                 <input type="color" id="legTitleColor" value="#000000"></div>
               <label class="block">Label text</label>
               <div class="btnrow">
@@ -478,15 +575,6 @@
 
         <!-- export tab -->
         <section class="tabpage" data-page="export">
-          <details class="sec" open>
-            <summary>Publication style</summary>
-            <div class="body">
-              <button class="btn full" id="btnPublication">Apply publication style</button>
-              <p class="hintline">Black &amp; white points with black outlines and varied shapes,
-                a plain boxed legend with italic names, and 600 DPI export. Entries restyled under
-                <b>Per-group overrides</b> keep their styling.</p>
-            </div>
-          </details>
           <details class="sec" open>
             <summary>Export image</summary>
             <div class="body">
@@ -516,56 +604,20 @@
                 TIFF and PDF carry the DPI, so they open at their print size.</p>
             </div>
           </details>
-          <details class="sec">
-            <summary>Not included in the web version</summary>
-            <div class="body">
-              <p class="muted">Present in desktop
-                <a href="https://github.com/CalebHendren/PyMappr/releases" target="_blank" rel="noopener">PyMappr</a>,
-                not here: the ~30 Natural Earth vector layers, relief and Blue Marble basemaps,
-                bathymetry, city and feature labels, Excel import, project files, and code export
-                to Python or R. See About for the full list.</p>
-            </div>
-          </details>
         </section>
 
       </div>
+      <div id="sidefoot">
+        <a class="btn full" href="https://github.com/CalebHendren/PyMappr/releases" target="_blank" rel="noopener">Get PyMappr for Desktop</a>
+      </div>
     </aside>
-
-    <div id="stage">
-      <div id="mapwrap">
-        <svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
-        <div class="hint" id="emptyHint">
-          <div class="lead">A blank world, ready for points</div>
-          <div style="margin-top:6px">Add a CSV, paste a table, type coordinates, or load a sample dataset
-            from the <b>Data</b> tab.</div>
-        </div>
-        <div id="stagebar"></div>
-      </div>
-      <!-- the bar under the map: the filter (which values of the selected
-           dataset are drawn) and the zoom buttons, kept off the map so they
-           never cover a corner the legend, compass or scale bar may use -->
-      <div id="mapbar">
-        <div id="filterbar" hidden>
-          <label for="filterCol" class="lbl">Filter by</label>
-          <select id="filterCol"></select>
-          <button class="btn sm" id="filterAll" disabled>All</button>
-          <button class="btn sm" id="filterNone" disabled>None</button>
-          <div id="filterVals" aria-label="Values to show"></div>
-        </div>
-        <div id="zoomctl" role="group" aria-label="Zoom">
-          <button id="zoomIn" title="Zoom in (+)" aria-label="Zoom in">+</button>
-          <button id="zoomOut" title="Zoom out (−)" aria-label="Zoom out">−</button>
-          <button id="zoomReset" title="Whole map (0)" aria-label="Show the whole map">⤢</button>
-        </div>
-      </div>
-    </div>
   </main>
 </div>
 
 <!-- Manual entry modal -->
 <div class="modal-bg" id="manualModal">
   <div class="modal">
-    <h3 id="manualModalTitle">Manual coordinate entry</h3>
+    <h3 id="manualModalTitle">Enter Points</h3>
     <div class="mbody">
       <div class="row"><label class="lbl" style="flex:0 0 96px">Legend name</label>
         <input type="text" id="mLegend" class="grow" placeholder="e.g. My sites"></div>
@@ -577,17 +629,17 @@
       <label class="block">One point per line: <code>38, -100</code>. Add a label with
         <code>38, -100, Site A</code>. Separate with commas, semicolons or tabs;
         decimal degrees or DMS.</label>
-      <textarea id="mText" placeholder="38.9, -77.0, Washington&#10;51.5, -0.12, London&#10;-33.9, 151.2, Sydney"></textarea>
+      <textarea data-first id="mText" placeholder="38.9, -77.0, Washington&#10;51.5, -0.12, London&#10;-33.9, 151.2, Sydney"></textarea>
       <div class="row wrap" style="margin-top:8px">
         <label class="lbl">Shape</label><select id="mMarker" style="flex:0 0 130px"></select>
         <label class="lbl">Size</label><input type="number" id="mSize" value="30" min="6" max="200" step="2" style="width:70px">
-        <label class="lbl">Colour</label><input type="color" id="mColor" value="#d62728">
+        <label class="lbl">Color</label><input type="color" id="mColor" value="#d62728">
       </div>
       <div class="err" id="mErr"></div>
     </div>
     <div class="mfoot">
       <button class="btn" data-close="manualModal">Cancel</button>
-      <button class="btn pri" id="mOk">Add points</button>
+      <button class="btn pri" id="mOk">Add Points</button>
     </div>
   </div>
 </div>
@@ -595,15 +647,15 @@
 <!-- Paste modal -->
 <div class="modal-bg" id="pasteModal">
   <div class="modal">
-    <h3 id="pasteModalTitle">Paste a table</h3>
+    <h3 id="pasteModalTitle">Paste a Table</h3>
     <div class="mbody">
       <label class="block">Paste CSV / TSV text (including the header row).</label>
-      <textarea id="pText" style="min-height:150px" placeholder="Genus,Species,Latitude,Longitude&#10;Ophrys,apifera,46.24,1.49"></textarea>
+      <textarea data-first id="pText" style="min-height:150px" placeholder="Genus,Species,Latitude,Longitude&#10;Ophrys,apifera,46.24,1.49"></textarea>
       <div class="err" id="pErr"></div>
     </div>
     <div class="mfoot">
       <button class="btn" data-close="pasteModal">Cancel</button>
-      <button class="btn pri" id="pOk">Continue →</button>
+      <button class="btn pri" id="pOk">Continue</button>
     </div>
   </div>
 </div>
@@ -611,20 +663,20 @@
 <!-- Column mapping modal -->
 <div class="modal-bg" id="mapModal">
   <div class="modal">
-    <h3 id="mapModalTitle">Map columns</h3>
+    <h3 id="mapModalTitle">Map Columns</h3>
     <div class="mbody">
       <div class="row"><label class="lbl" style="flex:0 0 96px">Dataset name</label>
         <input type="text" id="mapName" class="grow"></div>
       <label class="check"><input type="checkbox" id="mapHeaders" checked> First row contains column headers</label>
       <p class="muted" style="margin:10px 0 6px">Tell MiniMappr which columns hold the coordinates.
-        The rest become attributes you can group, colour, or symbolise by.</p>
+        The rest become attributes you can group, color, or symbolize by.</p>
       <table class="maptbl"><thead><tr><th>Column</th><th>Sample</th><th>Role</th></tr></thead>
         <tbody id="mapRows"></tbody></table>
       <div class="err" id="mapErr"></div>
     </div>
     <div class="mfoot">
       <button class="btn" data-close="mapModal">Cancel</button>
-      <button class="btn pri" id="mapOk">Add dataset</button>
+      <button class="btn pri" id="mapOk">Add Dataset</button>
     </div>
   </div>
 </div>
@@ -632,7 +684,7 @@
 <!-- Combine columns modal -->
 <div class="modal-bg" id="combineModal">
   <div class="modal">
-    <h3>Combine columns</h3>
+    <h3>Combine Columns</h3>
     <div class="mbody">
       <label class="block">Join these columns, in this order:</label>
       <div id="cCols"></div>
@@ -642,7 +694,7 @@
     </div>
     <div class="mfoot">
       <button class="btn" data-close="combineModal">Cancel</button>
-      <button class="btn pri" id="cOk">Add column</button>
+      <button class="btn pri" id="cOk">Add Column</button>
     </div>
   </div>
 </div>
@@ -666,7 +718,7 @@
         <li>Excel (.xlsx) import</li>
         <li>Project files with autosave, and code export to Python (matplotlib) or R (ggplot2)</li>
       </ul>
-      <p class="muted">Built with D3, d3-geo-projection, and topojson-client (all ISC licence), plus a
+      <p class="muted">Built with D3, d3-geo-projection, and topojson-client (all ISC license), plus a
         simplified world outline from
         <a href="https://github.com/topojson/world-atlas" target="_blank" rel="noopener">world-atlas</a>
         (derived from <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a>,
@@ -674,11 +726,11 @@
       <p>If MiniMappr is useful to you, you can support its development on
         <a href="https://ko-fi.com/calebhendren" target="_blank" rel="noopener">Ko-fi</a>.</p>
     </div>
-    <div class="mfoot"><button class="btn pri" data-close="aboutModal">Close</button></div>
+    <div class="mfoot"><button class="btn pri" data-close="aboutModal">OK</button></div>
   </div>
 </div>
 
-<!-- Notice modal (skipped rows); last, so it opens above any other modal -->
+<!-- Notice modal (skipped rows); late, so it opens above the others -->
 <div class="modal-bg" id="noticeModal">
   <div class="modal">
     <h3 id="noticeTitle">Notice</h3>
@@ -687,5 +739,17 @@
       <ul id="noticeList" class="notice"></ul>
     </div>
     <div class="mfoot"><button class="btn pri" data-close="noticeModal">OK</button></div>
+  </div>
+</div>
+
+<!-- Alert, for a question or a short message; above every other modal -->
+<div class="modal-bg" id="alertModal">
+  <div class="modal alert">
+    <h3 id="alertTitle"></h3>
+    <div class="mbody"><p id="alertText"></p></div>
+    <div class="mfoot">
+      <button class="btn" id="alertCancel" data-close="alertModal">Cancel</button>
+      <button class="btn pri" id="alertOk">OK</button>
+    </div>
   </div>
 </div>
