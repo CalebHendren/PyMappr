@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -281,7 +282,7 @@ def _jobs_by(args, path: str) -> list[tuple]:
     entry, _notes = whole.add_file(
         path, sheet=args.sheet, where=_where(args.where),
         headers=False if args.no_headers else None,
-        longitude=args.lon, latitude=args.lat)
+        longitude=args.lon, latitude=args.lat, combine=args.combine)
     label = whole.column(entry, args.by)
     if not label:
         raise MapError("--by needs a column: "
@@ -456,10 +457,12 @@ def _presets(args) -> int:
 def _joined_area(argv: list[str]) -> list[str]:
     """``--area -80,-40,-30,10`` as one argument: before Python 3.13,
     argparse takes a value that starts with a minus for an option."""
-    joined, rest = [], iter(argv)
-    for word in rest:
-        value = next(rest, None) if word == "--area" else None
-        joined.append(word if value is None else f"{word}={value}")
+    joined: list[str] = []
+    for word in argv:
+        if joined and joined[-1] == "--area" and re.match(r"-[\d.]", word):
+            joined[-1] += f"={word}"
+        else:
+            joined.append(word)
     return joined
 
 

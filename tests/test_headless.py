@@ -234,7 +234,9 @@ def test_an_area_may_start_with_a_minus(store, tmp_path):
     given = ["render", BEETLES, "--area", "-80,-40,-30,10", "-o", "a.png"]
     assert cli._joined_area(given) == [
         "render", BEETLES, "--area=-80,-40,-30,10", "-o", "a.png"]
-    assert cli._joined_area(["render", "--area"]) == ["render", "--area"]
+    for left_out in (["--area"], ["--area", "-o", "a.png"],
+                     ["--area", "--overwrite"], ["--area", "Europe"]):
+        assert cli._joined_area(left_out) == left_out
     assert cli.main(["render", BEETLES, "--area", "-80,-40,-30,10",
                      "-o", str(tmp_path / "a.png"), "-q"]) == 0
 
@@ -331,6 +333,37 @@ def test_batch_makes_one_map_for_each_value(store, tmp_path):
                      "--dpi", "50", "--out-dir", str(tmp_path)]) == 0
     assert sorted(p.name for p in tmp_path.iterdir()) == [
         "Eleusis.png", "Plociopterus.png", "Xanthopygus.png"]
+
+
+def test_an_area_left_out_does_not_take_the_next_option(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["render", BEETLES, "-o", str(tmp_path / "a.png"),
+                  "--area", "--overwrite"])
+    assert "--area: expected one argument" in capsys.readouterr().err
+
+
+def test_batch_by_a_combined_column(store, tmp_path):
+    data = tmp_path / "d.csv"
+    data.write_text("Genus,Species,lon,lat\nA,x,1,2\n A ,x ,2,3\nA,y,3,4\n"
+                    "B,,4,5\n", encoding="utf-8")
+    out = tmp_path / "out"
+    assert cli.main(["batch", str(data), "--combine", "Genus,Species", "--by",
+                     "genus species", "--format", "pymappr", "--out-dir",
+                     str(out)]) == 0
+    points = {path.stem: len(MapDocument.open(path, store).dataset().dataset)
+              for path in out.iterdir()}
+    assert points == {"A x": 2, "A y": 1, "B": 1}
+
+
+def test_where_takes_the_combined_column(store):
+    made = MapDocument(store)
+    entry, _notes = made.add_file(
+        BEETLES, combine=["genus", "species"],
+        where={"Genus Species": "Eleusis andina"})
+    assert set(made.values(entry, "Genus Species")) == {"Eleusis andina"}
+    with pytest.raises(MapError, match="no column called 'nope'"):
+        made.add_file(BEETLES, combine=["Genus", "Species"],
+                      where={"nope": "x"})
 
 
 def test_batch_goes_on_after_a_file_it_cannot_use(store, tmp_path, capsys):

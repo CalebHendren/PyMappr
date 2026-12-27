@@ -138,19 +138,35 @@ def look_at_file(path: str | Path, sheet: str | None = None,
     return look
 
 
-def _only(frame: pd.DataFrame, where: dict, headers: bool) -> pd.DataFrame:
-    """The rows whose columns hold one of the wanted values, still knowing
-    which line of the file each came from."""
+def _joined(frame: pd.DataFrame, columns: list[str]) -> tuple[str, pd.Series]:
+    """The column that combining *columns* makes, as combine_name_columns
+    names and fills it."""
+    columns = [_pick_name(column, frame.columns, "column")
+               for column in columns]
+    return " ".join(columns), pd.Series(
+        [" ".join(part.strip() for part in row if part.strip())
+         for row in frame[columns].itertuples(index=False)],
+        index=frame.index, dtype=object)
+
+
+def _only(frame: pd.DataFrame, where: dict, headers: bool,
+          combine: list[str] | None = None) -> pd.DataFrame:
+    """The rows whose columns, or the one that *combine* makes, hold one of
+    the wanted values, still knowing which line of the file each came from."""
     lines = frame.attrs.get("source_lines")
     if lines is None or len(lines) != len(frame):
         first = 2 if headers else 1
         lines = range(first, len(frame) + first)
+    columns = {str(name): frame[name] for name in frame.columns}
+    if combine:
+        name, joined = _joined(frame, combine)
+        columns.setdefault(name, joined)
     keep = pd.Series(True, index=frame.index)
     for column, values in where.items():
-        column = _pick_name(column, frame.columns, "column")
+        column = _pick_name(column, columns, "column")
         values = [values] if isinstance(values, str) else values
         wanted = {str(value).strip() for value in values}
-        keep &= frame[column].str.strip().isin(wanted)
+        keep &= columns[column].str.strip().isin(wanted)
     kept = frame[keep]
     kept.attrs = {**frame.attrs,
                   "source_lines": [line for line, good in zip(lines, keep)
@@ -298,7 +314,7 @@ class MapDocument:
         rows. Returns the dataset and what was wrong with its rows."""
         frame, headers, _sheets, _sheet = _read(path, sheet, headers)
         if where:
-            frame = _only(frame, where, headers)
+            frame = _only(frame, where, headers, combine)
         mapping = self._mapping(frame, longitude, latitude, names)
         mapping.header_row = headers
         dataset = build_dataset(frame, mapping, str(path))
