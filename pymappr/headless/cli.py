@@ -190,6 +190,8 @@ def _data_only(args) -> None:
                        "is none; add it with --data")
 
 
+# Time O(n c + n log n), space O(n c): n rows over all datasets, c columns,
+# plus the settings.
 def _dress(document: MapDocument, args) -> list[str]:
     """Everything the options say about the look of the map: the preset
     first, so that the rest can change it."""
@@ -239,6 +241,8 @@ def _is_project(path: str | None) -> bool:
             if path else False)
 
 
+# Time O(k) images drawn and written besides reading the data, space O(n c +
+# p): k outputs, n rows, c columns, p pixels in the largest.
 def _render(args) -> int:
     data = list(args.data)
     project = args.source if _is_project(args.source) else None
@@ -275,6 +279,7 @@ def _writable(path: str | Path, overwrite: bool) -> Path:
     return path
 
 
+# Time O(n c + n log n) besides far_points, space O(n c): n rows, c columns.
 def _jobs_by(args, path: str) -> list[tuple]:
     """(name, file, which rows, the area of all of them) for each value of
     the --by column."""
@@ -290,8 +295,7 @@ def _jobs_by(args, path: str) -> list[tuple]:
     values = whole.values(entry, label)
     if not values:
         raise MapError(f"{label} is blank in every row")
-    blank = len(entry.dataset) - sum(
-        whole.count(entry, label, value) for value in values)
+    blank = whole.count(entry, label, "")
     if blank:
         _warn(args, [f"{Path(path).name}: {blank} rows have no {label} and "
                      "are on no map"])
@@ -301,6 +305,8 @@ def _jobs_by(args, path: str) -> list[tuple]:
              {label: [value]}, area) for value in values]
 
 
+# Time O(j (n c + d) + k^2), space O(j + n c): j maps, each reading its file of
+# n rows and c columns and drawing in d; k of the maps share one name.
 def _batch(args) -> int:
     kinds = list(dict.fromkeys("." + kind.lstrip(".").lower()
                                for kind in args.format))
@@ -351,6 +357,7 @@ def _batch(args) -> int:
 
 # --------------------------------------------------------------- listings
 
+# Time and space O(n c): n rows, c columns.
 def describe_file(path: str, sheet: str | None = None) -> dict:
     """A data file in plain values: its columns, what is in them, and which
     hold the coordinates."""
@@ -383,6 +390,8 @@ def describe_file(path: str, sheet: str | None = None) -> dict:
     return found
 
 
+# Time and space O(n c) for a table of n rows and c columns; for a project,
+# that of MapDocument.describe.
 def _inspect(args) -> int:
     if _is_project(args.file):
         found = MapDocument.open(args.file).describe()

@@ -10,6 +10,7 @@ import matplotlib.transforms as mtransforms
 import numpy as np
 
 from pymappr.geo.layers import BATHYMETRY_STEPS, LAYER_SPECS, BoundedCache
+from pymappr.renderer.geometry_paths import MapCollection, geometry_paths
 from pymappr.renderer.tables import (BATHYMETRY_COLORS, FILL_COLORS,
                                      FILL_LAYERS, LINE_LAYERS, POINT_LAYERS,
                                      Z_BATHYMETRY, Z_LAKE_FILL, Z_OCEAN,
@@ -36,6 +37,9 @@ _CROP_REUSE = 2.0
 # A warp grid never exceeds this, however large the window: the inverse
 # transform is per-point, so this bounds the cost of one settle pass.
 _MAX_WARP_PX = 2400
+# Warped basemaps kept in memory: a dozen of an ordinary window, but only a
+# few of the largest, which take 23 MB each.
+_WARP_CACHE_BYTES = 100_000_000
 
 
 @dataclass
@@ -116,10 +120,12 @@ class LayersMixin:
         self._point_xy_cache = BoundedCache(maxsize=32)
         # Keyed by projection, mode and crop, so a pan that leaves the current
         # crop behind can find the neighbouring one again.
-        self._warp_cache = BoundedCache(maxsize=12)
+        self._warp_cache = BoundedCache(maxsize=12, budget=_WARP_CACHE_BYTES,
+                                        cost=lambda image: image.nbytes)
 
     _RASTER_MODES = {"relief", "relief_alt", "relief_grey", "blue_marble"}
 
+    # Time and space O(w h), the pixels of the view, once the pyramid is built.
     def set_basemap(self, mode: str) -> None:
         """``"simple"`` or a raster mode (``"relief"``, ``"relief_alt"``,
         ``"relief_grey"``, ``"blue_marble"``)."""
@@ -191,6 +197,7 @@ class LayersMixin:
             return None
         return x0, x1, y0, y1
 
+    # Time O(log p), space O(1), once the pyramid of p pixels is built.
     def _pyramid_level(self, mode: str, span: float, px: int) -> int:
         """Index of the coarsest mipmap level still carrying enough detail for
         a view *span* map-units wide drawn *px* pixels wide."""
@@ -205,6 +212,8 @@ class LayersMixin:
                 break
         return index
 
+    # Time and space O(1) for plain lon/lat, else O(w h): the pixels of the
+    # view.
     def _basemap_crop(self, mode: str, region: tuple | None = None,
                       dpi: float | None = None,
                       level: int | None = None) -> _Crop:
@@ -226,6 +235,7 @@ class LayersMixin:
         crop.proj_key = self.proj.key
         return crop
 
+    # Time and space O(1): the slice is a view of the image, not a copy.
     def _crop_geographic(self, mode: str, region: tuple,
                          level: int) -> _Crop:
         """A slice of the mipmap for an unprojected (lon/lat) view.
@@ -245,6 +255,8 @@ class LayersMixin:
                   90.0 - r1 / h * 180.0, 90.0 - r0 / h * 180.0)
         return _Crop(img[r0:r1, c0:c1], extent, level, region)
 
+    # Time and space O(w h), or O(1) while cached: the pixels of the view, not
+    # of the basemap.
     def _warp_projected(self, mode: str, region: tuple, px_w: int,
                         px_h: int, level: int) -> _Crop:
         """Inverse-warp the basemap into a projected view.
@@ -282,6 +294,9 @@ class LayersMixin:
         return _Crop(self._warp_cache[cache_key], (x0, x1, y0, y1), level,
                      region)
 
+    # Time O(1) while the crops still cover the view, else O(w h) for each of
+    # the at most three copies, in plain lon/lat too, as matplotlib copies the
+    # image it is given; space likewise. w h: the pixels of the crop.
     def _refresh_basemap(self, dpi: float | None = None) -> None:
         """Point each visible raster artist at the crop its part of the view
         needs. Runs on every view change, but only re-crops when the detail
@@ -349,6 +364,8 @@ class LayersMixin:
                                                 + self._detail_boost),
                                           clip_shape=self.proj.clip_shape())
 
+    # Time O(l) while every layer has the right resolution, else also the time
+    # to build those that change; space O(1) besides: l visible layers.
     def _sync_resolutions(self) -> None:
         """Swap multi-resolution layers to the resolution matching the new
         zoom. Building a resolution is a one-time cost; afterwards crossing
@@ -372,6 +389,8 @@ class LayersMixin:
                 != self._source_directory("continents")):
             self._sync_continents()
 
+    # Time O(a) once drawn, else also the time to build the layer; space O(1):
+    # a artists on the map.
     def _show_variant(self, key: str, source: str, plot) -> None:
         """Show *key* drawn from the current resolution of *source*, hiding
         any other resolution's artists; *plot* builds the artists lazily."""
@@ -387,6 +406,7 @@ class LayersMixin:
         self._artist_res[key] = directory
         self._sync_wrap_copies()
 
+    # Time O(a), space O(1): a artists on the map.
     def _sync_wrap_copies(self) -> None:
         """Hide the wrap-around world copies while the view stays inside
         the primary world. Rendering skips them entirely then, which makes
@@ -416,46 +436,30 @@ class LayersMixin:
                     artist.set_visible(False)
         self._artist_res.pop(key, None)
 
-    def _plot_gdf_copies(self, gdf, zorder: float, **plot_kwargs) -> list:
-        """Plot a GeoDataFrame plus one wrapped copy either side.
+    # Time O(v + p log p), space O(v): p parts and rings of v vertices. The
+    # copies share the paths, so each of them adds O(1).
+    def _plot_gdf_copies(self, gdf, zorder: float, **style) -> list:
+        """Draw a GeoDataFrame plus one wrapped copy either side.
 
-        Only the primary copy pays the geometry-to-path conversion; the two
-        wrap-around copies are collections sharing the same Path objects,
-        shifted one world-width left/right, which makes switching big
-        layers on (roads, urban areas, bathymetry) about 3x faster."""
-        from matplotlib.collections import PathCollection
-
-        artists = []
+        The copies are collections sharing the same Path objects, shifted
+        one world-width left/right, so only the first pays the
+        geometry-to-path conversion."""
         # A layer can clip to nothing in the current projection (e.g. a
-        # regional layer on the far side of the globe): geopandas then adds no
-        # collection, so there is nothing to copy - bail out with no artists.
+        # regional layer on the far side of the globe).
         if gdf is None or len(gdf) == 0:
-            return artists
-        with self._preserving_view():
-            before = len(self.ax.collections)
-            # aspect=None stops geopandas from forcing equal axes aspect,
-            # which would letterbox the map inside the canvas.
-            gdf.plot(ax=self.ax, zorder=zorder, aspect=None, **plot_kwargs)
-            # geopandas 1.2+ names the axes after the CRS ("Geodetic
-            # latitude [degree]"), which would crop into every export.
-            self.ax.set_xlabel("")
-            self.ax.set_ylabel("")
-            if len(self.ax.collections) == before:
-                return artists
-            base = self.ax.collections[before]
-            base._pym_offset = 0.0
-            artists.append(base)
-            for off in self._offsets():
-                if not off:
-                    continue
-                copy = PathCollection(base.get_paths())
-                copy.update_from(base)
-                copy.set_zorder(zorder)
-                copy.set_transform(mtransforms.Affine2D().translate(
-                    off, 0) + self.ax.transData)
-                copy._pym_offset = off
-                self.ax.add_collection(copy, autolim=False)
-                artists.append(copy)
+            return []
+        paths, bounds = geometry_paths(gdf.geometry.values)
+        if not paths:
+            return []
+        artists = []
+        for off in sorted(self._offsets(), key=bool):  # the map itself first
+            artist = MapCollection(paths, bounds, zorder=zorder, **style)
+            artist.set_transform(
+                mtransforms.Affine2D().translate(off, 0) + self.ax.transData
+                if off else self.ax.transData)
+            artist._pym_offset = off
+            self.ax.add_collection(artist, autolim=False)
+            artists.append(artist)
         return artists
 
     def _show_line_layer(self, key: str) -> None:
@@ -516,6 +520,7 @@ class LayersMixin:
         else:
             self._show_mode_fill("ocean", mode)
 
+    # Time and space as for _show_variant.
     def _show_mode_fill(self, source: str, mode: str) -> None:
         zorder = Z_LAKE_FILL if source == "lakes" else Z_OCEAN
 
@@ -559,6 +564,8 @@ class LayersMixin:
         else:
             self._hide_layer("bathymetry")
 
+    # Time O(v + p log p), space O(v) once per projection: p parts and rings of
+    # v vertices over all depths.
     def _show_bathymetry(self) -> None:
         def plot(_directory: str) -> list:
             gdf = self.store.frame_projected("bathymetry", self.proj.crs,
@@ -593,6 +600,7 @@ class LayersMixin:
         self._refresh_point_layers()
         self._refresh_labels()
 
+    # Time and space O(f) once per projection, then O(1): f features.
     def _point_xy(self, source: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         # The whole projection, as for the labels: the out-of-region mask
         # depends on the region, which a shared CRS does not pin down.
@@ -607,6 +615,7 @@ class LayersMixin:
                 features["min_zoom"].to_numpy())
         return self._point_xy_cache[cache_key]
 
+    # Time and space O(f): f features in the visible layers.
     def _refresh_point_layers(self) -> None:
         """(Re)draw the visible point-marker layers for the current zoom;
         features appear once their min_zoom/scalerank allows. Runs on every

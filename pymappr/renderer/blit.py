@@ -114,6 +114,8 @@ class BlitMixin:
             overlays.append(legend)
         return overlays
 
+    # Time O(p + r), space O(1): p pixels put on screen, r legend rows and
+    # other overlays drawn over them.
     def _composite(self, bbox) -> None:
         """Draw what the snapshot leaves out over the map restored on the
         canvas - the axes frame, the pinned overlays and the legend
@@ -128,6 +130,8 @@ class BlitMixin:
         self._draw_legend_underlines(canvas.get_renderer())
         canvas.blit(bbox)
 
+    # Time and space O(p): p pixels in the map box, however much is drawn on
+    # the map.
     def _blit_scaled(self, background, scale: float,
                      shift: tuple[float, float]) -> None:
         """Show the map snapshot scaled by *scale* and moved by *shift*, so

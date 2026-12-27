@@ -65,6 +65,8 @@ class PointsMixin:
         self._point_groups = self._as_groups(groups)
         self._rebuild_points()
 
+    # Time O(n) while the points are unchanged, else that of _rebuild_points;
+    # space O(n): n points.
     def set_points(self, groups, sections: list | None,
                    row_order: list[str] | None,
                    options: LegendOptions, notes: list | None = None) -> None:
@@ -98,6 +100,7 @@ class PointsMixin:
         it."""
         self._on_point_click = callback
 
+    # Time and space O(n): n points drawn, looked through only on a click.
     def _point_under(self, event) -> tuple[int, int] | None:
         """(group, row) of the point at the cursor: the one on top of those
         it is inside, else the nearest within a few pixels."""
@@ -184,6 +187,8 @@ class PointsMixin:
             return style.fill or "none", style.color, 1.2
         return (style.color, *self._point_edge)
 
+    # Time O(n + g a), space O(n): n points in g groups, one scatter each, and
+    # a artists on the axes, whose list matplotlib shifts for each one removed.
     def _rebuild_points(self) -> None:
         for artist in self._point_artists:
             artist.remove()
@@ -281,6 +286,7 @@ class PointsMixin:
                     "bbox_transform": self.ax.transAxes + lift}
         return {"loc": self._legend.location}
 
+    # Time O(g log g), space O(g): g legend rows.
     def _update_legend(self) -> None:
         legend = self.ax.get_legend()
         if legend is not None:
@@ -302,6 +308,7 @@ class PointsMixin:
         self._finish_legend(leg)
         self._apply_legend_text_format(leg, leg.get_texts())
 
+    # Time O(g log g), space O(g): g groups.
     def _ordered_point_groups(self) -> list:
         """The point groups that get a legend row, in order.
 
@@ -314,6 +321,7 @@ class PointsMixin:
         return sorted((g for g in self._point_groups if g[0] in rank),
                       key=lambda g: rank[g[0]])
 
+    # Time and space O(r): r legend rows.
     def _draw_structured_legend(self) -> None:
         """A compact legend split into titled sections, so encoding two
         columns needs only ``colors + symbols`` rows instead of one row per
@@ -391,6 +399,7 @@ class PointsMixin:
         if underline and text.get_text().strip():
             self._legend_underline_texts.append(text)
 
+    # Time and space O(r): r legend rows.
     def _apply_legend_text_format(self, leg, entry_texts) -> None:
         """Style the legend title and entry labels, and collect the texts
         that need an underline stroke drawn on the next draw."""
@@ -406,6 +415,7 @@ class PointsMixin:
     def _on_draw(self, event) -> None:
         self._draw_legend_underlines(getattr(event, "renderer", None))
 
+    # Time O(r), space O(1): r underlined texts.
     def _draw_legend_underlines(self, renderer) -> None:
         """Stroke an underline beneath each flagged legend Text in display
         coordinates. Runs during every draw (screen and file export), so the

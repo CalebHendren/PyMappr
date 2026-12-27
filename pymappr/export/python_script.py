@@ -72,6 +72,7 @@ def _py_layer_entry(layer: dict) -> dict:
     return entry
 
 
+# Time and space O(s): s characters written, most of them the points.
 def _py_config(config: dict) -> str:
     lines = ["", "# ------------------------- map configuration (from "
                  "PyMappr) -------------------------", ""]
@@ -204,6 +205,7 @@ def _py_config(config: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+# Time and space O(s): s characters written.
 def _py_inset(inset: dict | None) -> list[str]:
     lines = ["# The inset map, as PyMappr drew it (None = no inset): rect is "
              "its place in the",
@@ -256,6 +258,7 @@ def _py_inset(inset: dict | None) -> list[str]:
     return lines
 
 
+# Time and space O(s): s characters written.
 def _python_script(config: dict) -> str:
     return (_py_header(config) + _py_config(config)
             + _template("recreate_map.py"))

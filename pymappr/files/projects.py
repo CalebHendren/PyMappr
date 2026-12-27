@@ -182,6 +182,7 @@ class DatasetEntry:
     manual: dict | None = None
 
 
+# Time and space O(n c + r): n rows, c columns, r customized legend rows.
 def entry_to_dict(entry: DatasetEntry) -> dict:
     """Serialize a dataset entry, data included, to JSON-safe values."""
     frame = entry.dataset.frame
@@ -210,6 +211,7 @@ def entry_to_dict(entry: DatasetEntry) -> dict:
     }
 
 
+# Time and space O(n c + r): n rows, c columns, r customized legend rows.
 def entry_from_dict(data: dict) -> DatasetEntry:
     columns = [str(c) for c in data.get("columns", [])]
     frame = pd.DataFrame(data.get("rows", []), columns=columns)
@@ -241,6 +243,7 @@ def entry_from_dict(data: dict) -> DatasetEntry:
 _OVERRIDE_FIELDS = ("label", "hidden", "order", "color", "marker", "size")
 
 
+# Time and space O(r): r customized legend rows.
 def _legacy_styles(overrides: dict[str, dict]) -> dict[str, dict]:
     """The pinned group styles, in the form older PyMappr builds read."""
     prefix = row_key("group", "")
@@ -253,6 +256,7 @@ def _legacy_styles(overrides: dict[str, dict]) -> dict[str, dict]:
             and any(o.get(f) for f in ("color", "marker", "size"))}
 
 
+# Time and space O(r): r customized legend rows.
 def _overrides_from_dict(data: dict) -> dict[str, dict]:
     """Read the per-row legend customizations, migrating a project saved
     before they existed.
@@ -284,6 +288,7 @@ def _overrides_from_dict(data: dict) -> dict[str, dict]:
 
 # ---------------------------------------------------------------- projects
 
+# Time and space O(s): s characters written.
 def save_project(path: str | Path, name: str, state: dict) -> None:
     """Write *state* (the app's collected state dict) as a project file."""
     document = {
@@ -299,6 +304,7 @@ def save_project(path: str | Path, name: str, state: dict) -> None:
     write_whole(path, json.dumps(document))
 
 
+# Time and space O(s): s characters read.
 def load_project(path: str | Path) -> tuple[str, dict]:
     """Read a project file; returns (project name, state dict)."""
     try:
@@ -318,6 +324,7 @@ def load_project(path: str | Path) -> tuple[str, dict]:
     return name, document["state"]
 
 
+# Time O(p log p), space O(p): p files in the folder.
 def list_projects(folder: str | Path | None = None) -> list[Path]:
     """Project files in the projects folder, most recently saved first."""
     folder = Path(folder) if folder else projects_dir()
@@ -343,6 +350,7 @@ def rename_project(path: str | Path, new_name: str) -> Path:
     return target
 
 
+# Time and space O(l): l characters.
 def safe_filename(name: str) -> str:
     """A filesystem-safe version of a user-typed project name.
 

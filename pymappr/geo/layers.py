@@ -27,6 +27,41 @@ _KEEP_COLUMNS = {
 }
 
 
+# Coordinates kept in reprojected frames, at 16 bytes each, besides those of
+# the largest frame. The ecoregions alone come to 15 million, and every other
+# layer at its finest to about 8 million together.
+_PROJECTED_COORDS = 12_000_000
+
+
+# Time O(p), space O(f): f features of p parts.
+def _coordinate_count(gdf) -> int:
+    import shapely
+
+    return int(shapely.get_num_coordinates(gdf.geometry.values).sum())
+
+
+# Time about O(v log r) to test, plus O((c + r) log(c + r)) for each feature
+# that crosses the edge; space O(v). v vertices in the features, c in the one
+# being cut, r in the region. The first call on a frame also builds its spatial
+# index, O(f log f) for f features.
+def clip_to(gdf, region):
+    """The part of *gdf* inside *region* (a shapely geometry).
+
+    Working out an intersection costs far more than a test for being inside
+    with *region* prepared, and on a globe most features are wholly inside:
+    only those crossing the edge are cut."""
+    import shapely
+
+    # The features reaching into the region, in the order the clip gives.
+    clipped = gdf.iloc[gdf.sindex.query(region, predicate="intersects")]
+    shapes = np.array(clipped.geometry.values, dtype=object)
+    shapely.prepare(region)
+    cut = ~shapely.contains_properly(region, shapes)
+    shapes[cut] = shapely.intersection(shapes[cut], region)
+    return clipped.set_geometry(shapes, crs=gdf.crs)
+
+
+# Time and space O(v + s): v vertices in, s added along the edges.
 def split_long_edges(shapes):
     """*shapes* (an array of lon/lat geometries) with no edge longer than a
     degree: an edge is reprojected by its two ends and drawn straight between
@@ -218,22 +253,38 @@ class BoundedCache(OrderedDict):
     Caches keyed by projection need this: spinning the globe or editing a
     Lambert origin makes a new projection at every step, and an unbounded
     cache would keep every one of them.
+
+    Where entries differ widely in size, *cost* gives an entry's and
+    *budget* is the most they may add up to besides the largest of them: one
+    that is over the budget by itself would otherwise push out all the rest,
+    and be pushed out by the next.
     """
 
-    def __init__(self, maxsize: int):
+    def __init__(self, maxsize: int, budget: float | None = None, cost=None):
         super().__init__()
         self.maxsize = maxsize
+        self.budget = budget
+        self._cost = cost
+        self._costs: dict = {}
 
     def __getitem__(self, key):
         value = super().__getitem__(key)
         self.move_to_end(key)
         return value
 
+    # Time O(k) with a budget, and as much again for each entry forgotten, as
+    # the costs are added up afresh, besides the cost function; O(1) without
+    # one. Space O(k). k entries, at most maxsize.
     def __setitem__(self, key, value):
         super().__setitem__(key, value)
         self.move_to_end(key)
-        while len(self) > self.maxsize:
-            self.popitem(last=False)
+        if self.budget is not None:
+            self._costs[key] = self._cost(value)
+        while len(self) > self.maxsize or (
+                self.budget is not None and sum(self._costs.values())
+                - max(self._costs.values()) > self.budget):
+            oldest, _value = self.popitem(last=False)
+            self._costs.pop(oldest, None)
 
 
 def default_data_dir() -> Path:
@@ -258,7 +309,9 @@ class LayerStore:
         self._dir_frames: dict[str, "object"] = {}      # directory -> frame
         self._derived_frames: dict[str, "object"] = {}  # derived key -> frame
         # (directory, CRS) -> reprojected frame; a few projections' worth.
-        self._projected = BoundedCache(maxsize=48)
+        # The frames run from a few thousand coordinates to millions.
+        self._projected = BoundedCache(maxsize=48, budget=_PROJECTED_COORDS,
+                                       cost=_coordinate_count)
         self._labels: dict[str, pd.DataFrame] = {}
         # (layer, label region) -> anchors on a regional projection.
         self._region_labels = BoundedCache(maxsize=32)
@@ -321,6 +374,7 @@ class LayerStore:
         name = shapefile or directory
         return self.data_dir / "shapes" / directory / f"{name}.shp"
 
+    # Time and space O(s): the size of the file, or of its pickle.
     def _read_shapefile(self, path: Path):
         """Read + trim a shapefile, through the pickle cache in data/cache/.
 
@@ -366,6 +420,7 @@ class LayerStore:
                 self._shapefile_path(directory, shapefile))
         return self._dir_frames[directory]
 
+    # Time and space O(s): the combined size of the layers' files.
     def warm_cache(self, keys=None, zooms=(0.0, 2.0)) -> None:
         """Pre-parse (and disk-cache) the layers behind *keys* at the given
         zoom levels. Called from a background thread at startup so the first
@@ -396,6 +451,8 @@ class LayerStore:
         directory = spec.directory_for_zoom(zoom)
         return self._frame_for_directory(directory, spec.shapefile)
 
+    # Time O(f) for a filter and O(v log v) for the dissolve into continents,
+    # once per key, then O(1); space O(v). f features, v vertices.
     def _derived_frame(self, key: str):
         if key not in self._derived_frames:
             source, filt = DERIVED[key]
@@ -415,6 +472,7 @@ class LayerStore:
             self._derived_frames[key] = gdf
         return self._derived_frames[key]
 
+    # Time and space O(v) once, then O(1): v vertices over all depths.
     def _bathymetry_frame(self):
         """All bathymetry depth polygons in one frame with a depth column."""
         if "bathymetry" not in self._derived_frames:
@@ -432,6 +490,9 @@ class LayerStore:
                 geometry="geometry", crs=frames[0].crs)
         return self._derived_frames["bathymetry"]
 
+    # Time O(v) to reproject plus the cost of clip_to, once per layer, CRS and
+    # region, then O(r) for the key; space O(v), kept within the budget of the
+    # cache. v vertices in the layer, r in the region.
     def frame_projected(self, key: str, crs: str | None,
                         max_lat: float = 90.0, zoom: float | None = None,
                         clip_shape=None):
@@ -459,7 +520,7 @@ class LayerStore:
 
             gdf = self.frame(key, zoom=zoom)
             if clip_shape is not None:
-                gdf = gdf.clip(clip_shape)
+                gdf = clip_to(gdf, clip_shape)
                 # The clip leaves edges as long as the map.
                 gdf = gdf.set_geometry(split_long_edges(gdf.geometry),
                                        crs=gdf.crs)
@@ -470,6 +531,8 @@ class LayerStore:
 
     # --------------------------------------------------------------- labels
 
+    # Time O(1) once cached, O(r) with a region of r vertices, else that of
+    # _label_frame; space O(f): f features.
     def label_points(self, key: str, region=None) -> pd.DataFrame:
         """Label anchors for a layer: columns x, y, text, min_label.
 
@@ -500,6 +563,8 @@ class LayerStore:
             return LAYER_SPECS[source]
         return LAYER_SPECS[key]
 
+    # Time O(v + f log f), and about O(v log v) with a region to cut to; space
+    # O(v). f features, v vertices.
     def _label_frame(self, key: str, region=None) -> pd.DataFrame:
         spec = self._label_spec(key)
         # frame() without a zoom returns the default resolution, so
@@ -546,6 +611,7 @@ class LayerStore:
                                        errors="coerce").fillna(5.0).to_numpy(),
         })
 
+    # Time and space O(f): f features.
     def point_features(self, key: str) -> pd.DataFrame:
         """Point-layer features: columns x, y, min_zoom (for zoom culling).
 
@@ -575,6 +641,7 @@ class LayerStore:
         "blue_marble": "hyp_world.jpg",
     }
 
+    # Time and space O(p) once, then O(1): p pixels.
     def basemap_image(self, mode: str = "relief") -> np.ndarray:
         """World basemap as an RGB array (extent is the globe)."""
         if mode not in self._basemaps:
@@ -586,6 +653,8 @@ class LayerStore:
                 self._basemaps[mode] = np.asarray(img.convert("RGB"))
         return self._basemaps[mode]
 
+    # Time and space O(p) once, then O(1): p pixels, as the levels add up to
+    # 4/3 of the first.
     def basemap_pyramid(self, mode: str = "relief") -> list[np.ndarray]:
         """The basemap as a mipmap pyramid, finest level first.
 

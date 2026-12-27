@@ -27,6 +27,8 @@ CODE_EXTENSIONS = {"Python": ".py", "R": ".R"}
 
 # -------------------------------------------------- working directory export
 
+# Time O(n log n + s), space O(n + s): n rows over all datasets, s characters
+# written.
 def generate_working_directory(state: dict, entries, language: str,
                                project_name: str = "Untitled",
                                figure_size: tuple[float, float] | None = None
@@ -80,6 +82,8 @@ def drawn_state(state: dict, renderer, width_cm: float | None = None,
     return state, (float(width), float(height))
 
 
+# Time O(n log n + s), space O(n + s): n rows over all datasets, s characters
+# written.
 def generate_code(state: dict, entries, language: str,
                   project_name: str = "Untitled",
                   figure_size: tuple[float, float] | None = None) -> str:

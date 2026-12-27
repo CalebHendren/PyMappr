@@ -79,6 +79,7 @@ class FilterBar(ttk.Frame):
         self.column_var.set("None")
         self._rebuild_values()
 
+    # Time and space O(u): u values.
     def selection(self) -> tuple[str, set[str]] | None:
         """(column key, values to show), or None when no filter is active."""
         key = self._column_keys.get(self.column_var.get())
@@ -93,6 +94,8 @@ class FilterBar(ttk.Frame):
         self._rebuild_values()
         self.on_change()
 
+    # Time O(n + u), space O(n + u): n rows, u values, each with a widget of
+    # its own.
     def _rebuild_values(self) -> None:
         for child in self._strip.winfo_children():
             child.destroy()
@@ -119,6 +122,7 @@ class FilterBar(ttk.Frame):
             self._value_vars[value] = var
         self._canvas.xview_moveto(0)
 
+    # Time O(u) besides on_change, space O(1): u values.
     def _set_all(self, on: bool) -> None:
         for var in self._value_vars.values():
             var.set(on)

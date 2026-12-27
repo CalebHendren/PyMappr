@@ -129,6 +129,7 @@ class ColumnMapperDialog(Dialog):
         self._frame_headers, self._frame_sheet = headers, sheet
         self._populate(frame, guess)
 
+    # Time and space O(c): c columns, with a preview of a fixed number of rows.
     def _populate(self, frame: pd.DataFrame, guess: ColumnMapping) -> None:
         """(Re)build the column pickers and preview for *frame*."""
         self._columns = list(frame.columns)

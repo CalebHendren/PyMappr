@@ -39,6 +39,7 @@ def _save_state(state: dict) -> None:
         pass  # a failed write only means we check again next launch
 
 
+# Time and space O(l): l characters.
 def parse_version(text: str) -> tuple[int, ...]:
     """``"v1.2.0"`` -> ``(1, 2, 0)``; parsing stops at non-numeric parts."""
     parts: list[int] = []

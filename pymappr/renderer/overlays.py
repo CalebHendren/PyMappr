@@ -125,6 +125,7 @@ class OverlaysMixin:
         ax1, _ = self._axes_to_data(fx1, fy)
         return self.proj.ground_distance(ax0, ay, ax1, ay)
 
+    # Time and space O(1): at most five rows are measured.
     def _scale_reference_row(self, fy: float) -> float:
         """An axes row where the map scale can actually be measured.
 
@@ -171,6 +172,7 @@ class OverlaysMixin:
         """
         return self._scale_bar_note
 
+    # Time and space O(1): at most six refinements, each measuring twice.
     def _fit_bar_width(self, metres: float, x: float, row: float,
                        right_anchored: bool) -> float | None:
         """The axes-fraction width a bar of *metres* needs, or None when no

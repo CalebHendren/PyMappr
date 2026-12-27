@@ -472,6 +472,9 @@ class ViewMixin:
         width = max(abs(x1 - x0), 1e-9)
         return float(np.log2(self.proj.world_width / width))
 
+    # Time O(f + m log m + k^2) for the markers and labels, plus what the
+    # basemap, a layer at a new resolution or the inset needs; space O(f). f
+    # features, m of them in view, k labels tried.
     def _on_limits_changed(self, _ax) -> None:
         # Refreshing adds artists, and adding artists restores the axis
         # limits, which re-fires this callback - don't recurse.
@@ -494,6 +497,8 @@ class ViewMixin:
         finally:
             self._in_limits_refresh = False
 
+    # Time O(k), space O(1): the view lies k world widths out, rarely more than
+    # one.
     def _wrap_view(self) -> None:
         """Loop the view around the globe: when a pan carries the view
         center past the antimeridian, shift it one world-width back. The
@@ -545,6 +550,8 @@ class ViewMixin:
         # them back to matplotlib.
         self._sync_navigation()
 
+    # Time O(a^2) at worst, as matplotlib shifts its list for each artist
+    # removed, but only by moving pointers; space O(1): a artists.
     def _clear_artists(self) -> None:
         for artists in self._artists.values():
             for artist in artists:
@@ -566,6 +573,8 @@ class ViewMixin:
         if legend is not None:
             legend.remove()
 
+    # Time O(v + n) plus the clip and reprojection of layers not cached, space
+    # O(v + n): v vertices in the visible layers, n points.
     def _rebuild_scene(self, respin: bool = False) -> None:
         # A grid every ten degrees is one every ten metres on the new axes:
         # let go of it before anything can draw.
@@ -607,6 +616,7 @@ class ViewMixin:
         world_w = self.proj.world_width
         return tuple(k * world_w for k in _WRAP_OFFSETS)
 
+    # Time and space O(n): n points on the horizon, fixed at 361.
     def _apply_horizon(self) -> None:
         """The globe's disk outline (the horizon circle). Other
         projections have no horizon and draw nothing."""
@@ -632,6 +642,8 @@ class ViewMixin:
         if abs(x1 - x0) < self.proj.world_width * 0.999:
             self._refit_view_to_box()
 
+    # Time and space O(l s) for l grid lines of s points, plus a refresh of the
+    # labels and the inset.
     def _apply_graticule(self) -> None:
         for artist in self._artists.pop("graticule", []):
             artist.remove()
@@ -679,6 +691,7 @@ class ViewMixin:
         self._refresh_labels()
         self._refresh_inset()
 
+    # Time and space O(l s): l grid lines of s points.
     def _projected_graticule(self) -> list:
         """Graticule drawn as projected polylines (curved projections)."""
         step = self._graticule

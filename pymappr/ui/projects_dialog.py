@@ -57,6 +57,7 @@ class ProjectsDialog(Dialog):
 
     # ------------------------------------------------------------- internal
 
+    # Time O(p log p), space O(p): p projects.
     def _refresh(self) -> None:
         folder = projects.projects_dir()
         self._folder_label.config(text=f"Projects folder: {folder}")
@@ -117,6 +118,7 @@ class ProjectsDialog(Dialog):
             self._record_delete(path)
         self._refresh()
 
+    # Time O(r), space O(1): r projects renamed so far.
     def _record_rename(self, old: Path, new: Path) -> None:
         # Compare the text: Windows paths compare without case, which
         # would drop a case-only rename ("survey" -> "Survey").
@@ -128,6 +130,7 @@ class ProjectsDialog(Dialog):
                 return
         self.renamed[old] = new
 
+    # Time O(r), space O(r): r projects renamed so far.
     def _record_delete(self, path: Path) -> None:
         for origin, current in list(self.renamed.items()):
             if current == path:  # the file came from an earlier rename

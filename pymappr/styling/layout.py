@@ -67,6 +67,7 @@ class MapLayout:
     # or None when no open symbols are drawn.
     open_note: tuple | None = None
 
+    # Time and space O(g): g groups.
     @property
     def groups(self) -> list:
         """Everything to draw, in draw order: open symbols last, on top."""
@@ -85,6 +86,7 @@ class MapLayout:
 OPEN_GROUP_PREFIX = "_open: "
 
 
+# Time and space O(n + v): n rows, v open values.
 def open_mask(entry: DatasetEntry, rows):
     """Which of *rows* draw with open symbols, or None when none can."""
     key = column_key(entry, entry.open_by)
@@ -94,6 +96,7 @@ def open_mask(entry: DatasetEntry, rows):
     return rows[key].fillna("").astype(str).isin(values).to_numpy()
 
 
+# Time O(n + u log u), space O(n): n rows, u distinct values.
 def column_values(entry: DatasetEntry, label: str) -> list[str]:
     """The distinct non-blank values of a name column, sorted."""
     key = column_key(entry, label)
@@ -109,6 +112,8 @@ _TYPE_STATUS_NAMES = ("type status", "typestatus", "type", "status",
                       "type material")
 
 
+# Time O(n + u log u) for each type-status column, space O(n): n rows, u
+# distinct values.
 def holotype_marking(entry: DatasetEntry) -> tuple[str, str] | None:
     """(column, value) marking the holotypes, when the dataset has a
     type-status column with a "Holotype" value; None otherwise."""
@@ -121,6 +126,8 @@ def holotype_marking(entry: DatasetEntry) -> tuple[str, str] | None:
     return None
 
 
+# Time O(n c + g v), space O(n c): n rows of c columns in g groups, v open
+# values.
 def _split_open(layout: DatasetLayout) -> None:
     """Move the rows marked by the entry's open_by/open_values out of each
     group into an open-symbol group of the same style."""
@@ -136,6 +143,8 @@ def _split_open(layout: DatasetLayout) -> None:
     layout.groups = kept
 
 
+# Time O(v^2), space O(v): v open values over all datasets, rarely more than
+# one or two.
 def _open_note(datasets: list, options: LegendOptions) -> tuple | None:
     """The legend row explaining the open symbols: the marked values, with
     a neutral open circle."""
@@ -151,6 +160,7 @@ def _open_note(datasets: list, options: LegendOptions) -> tuple | None:
                                  marker="Circle", size=30.0)))
 
 
+# Time and space O(c): c name columns.
 def column_key(entry: DatasetEntry, label: str) -> str | None:
     """The frame column (name1, name2, ...) for a name-column label, or None
     for "" / "None"."""
@@ -160,6 +170,7 @@ def column_key(entry: DatasetEntry, label: str) -> str | None:
     return keys.get(label)
 
 
+# Time O(n c), space O(n): n rows, c name columns.
 def parent_name_column(dataset, group_by: str) -> str:
     """The label of the name column that *group_by* is built on, or "".
 
@@ -197,6 +208,7 @@ def parent_name_column(dataset, group_by: str) -> str:
     return best
 
 
+# Time O(n c), space O(n): n rows over all datasets, c name columns.
 def organise_publication_legend(entries,
                                 options: LegendOptions) -> LegendOptions:
     """Arrange the legend for a journal figure: species rows sorted A-Z, each
@@ -217,6 +229,8 @@ def organise_publication_legend(entries,
     return dataclasses.replace(options, order="az")
 
 
+# Time O(n c + u log u), space O(n): n rows over all datasets, c name columns,
+# u distinct type statuses.
 def publication_style(entries, options: LegendOptions) -> LegendOptions:
     """The points and legend of the Standard preset, for a journal figure:
     varied shapes, holotypes as open symbols, and a plain boxed legend with
@@ -241,6 +255,7 @@ def publication_style(entries, options: LegendOptions) -> LegendOptions:
     return options
 
 
+# Time O(n log n), space O(n): n rows over all datasets.
 def legend_warning(entries, options: LegendOptions,
                    palette: list[str]) -> str:
     """What the legend cannot make clear about these datasets, or "": columns
@@ -302,6 +317,7 @@ def with_default_title(entries, options: LegendOptions) -> LegendOptions:
     return options
 
 
+# Time O(n log n), space O(n): n rows. The sort in split_rows sets it.
 def group_styles(entry: DatasetEntry, palette: list[str],
                  palette_offset: int = 0) -> dict[str, PointStyle]:
     """Group label -> style in group-by mode, from the whole dataset (so a
@@ -325,6 +341,8 @@ def group_styles(entry: DatasetEntry, palette: list[str],
             for label in labels}
 
 
+# Time O(n log n + n c), space O(n c): n rows of c columns. The sort in
+# split_rows sets it.
 def _plain_layout(entry, shown, palette, palette_offset, multi, used,
                   options) -> tuple[DatasetLayout, int]:
     """The dataset's layout and where the next dataset's colours start."""
@@ -369,6 +387,7 @@ def _plain_layout(entry, shown, palette, palette_offset, multi, used,
     return layout, palette_offset + len(styles)
 
 
+# Time O(n log n + n c), space O(n c): n rows of c columns.
 def _attribute_layout(entry, shown, palette, multi,
                       options) -> DatasetLayout:
     frame = entry.dataset.frame
@@ -404,6 +423,8 @@ def _attribute_layout(entry, shown, palette, multi,
                          attribute=True)
 
 
+# Time O(n log n + n c), space O(n c): n rows of c columns over all datasets,
+# however many groups they fall into.
 def layout_points(entries, options: LegendOptions, palette: list[str],
                   shown=None) -> MapLayout:
     """Every visible dataset's point groups and legend.
@@ -443,6 +464,7 @@ def layout_points(entries, options: LegendOptions, palette: list[str],
 
 # ------------------------------------------------------------ legend editor
 
+# Time O(n log n), space O(n): n rows.
 def editor_rows(entry: DatasetEntry, options: LegendOptions,
                 palette: list[str], palette_offset: int = 0) -> list:
     """The dataset's legend rows for the row editor, as
@@ -464,6 +486,9 @@ def editor_rows(entry: DatasetEntry, options: LegendOptions,
         frame, color_key, symbol_key, options.hierarchy, palette=palette)
     if resolve_nesting(frame, color_key, symbol_key, options.hierarchy):
         owner = owner_map(frame, symbol_key, color_key)
+        children: dict[str, list[str]] = {}
+        for kid in symbol_map:
+            children.setdefault(owner.get(kid, ""), []).append(kid)
         rows: list = []
         for value, color in color_map.items():
             rows.append((row_key("color", value), value,
@@ -473,7 +498,7 @@ def editor_rows(entry: DatasetEntry, options: LegendOptions,
             rows += _ordered(
                 [(row_key("pair", value, kid), kid,
                   PointStyle(color=color, marker=symbol_map[kid]), 1)
-                 for kid in symbol_map if owner.get(kid, "") == value],
+                 for kid in children.get(value, [])],
                 entry)
         return _ordered(rows, entry, blocks=True)
     return (_ordered([(row_key("color", value), value,
@@ -485,6 +510,7 @@ def editor_rows(entry: DatasetEntry, options: LegendOptions,
                         for value, marker in symbol_map.items()], entry))
 
 
+# Time O(m log m), space O(m): m rows.
 def _ordered(rows: list, entry: DatasetEntry, blocks: bool = False) -> list:
     """Editor rows in manual order, rows never placed keeping the order the
     data gave them. With *blocks*, each depth-0 row carries the children that

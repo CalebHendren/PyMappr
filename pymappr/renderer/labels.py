@@ -36,6 +36,7 @@ class LabelsMixin:
         return self.store.label_points(source,
                                        region=self.proj.label_region())
 
+    # Time and space O(f) once per projection, then O(1): f features.
     def _label_xy(self, source: str) -> tuple[np.ndarray, np.ndarray]:
         # Keyed on the whole projection, not just its CRS: two Lambert
         # presets can share a CRS but not a region, and the anchors and
@@ -51,6 +52,9 @@ class LabelsMixin:
                                                np.asarray(ys, float))
         return self._label_xy_cache[cache_key]
 
+    # Time O(f + m log m + k^2), space O(f + k): f features in the labelled
+    # layers, m of them in view, k labels tried, at most 1,200 in a layer (its
+    # cap).
     def _refresh_labels(self) -> None:
         """Place the labels for the current view.
 
@@ -109,6 +113,7 @@ class LabelsMixin:
             for text in previous.values():
                 text.remove()
 
+    # Time O(f + m log m), space O(f): f features, m of them in view.
     def _label_candidates(self, key, source, feature_bias, zoom, view):
         """(identity, text, x, y) for the labels of *source* in view, most
         important first and at most the layer's cap. The wrapped world
@@ -150,6 +155,7 @@ class LabelsMixin:
         half_h = 0.72 * fontsize_px
         return (sx - half_w, sy - half_h, sx + half_w, sy + half_h)
 
+    # Time O(k), space O(1): k labels placed so far.
     @staticmethod
     def _overlaps_any(rect, rects) -> bool:
         ax0, ay0, ax1, ay1 = rect

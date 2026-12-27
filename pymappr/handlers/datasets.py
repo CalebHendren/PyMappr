@@ -30,6 +30,7 @@ def _pinned_style(style: PointStyle) -> dict:
     return {"color": style.color, "marker": style.marker, "size": style.size}
 
 
+# Time and space O(c): c name columns.
 def point_record(entry: DatasetEntry, row: int) -> str:
     """The record behind the point in *row* of the dataset's frame: where it
     comes from, every name column and the coordinates."""
@@ -269,6 +270,7 @@ class DatasetsMixin:
 
     # ------------------------------------------------------------ rendering
 
+    # Time and space O(n c): n rows of c columns.
     def _filtered_frame(self, entry: DatasetEntry):
         """The entry's frame with the filter bar applied (active entry
         only - the filter bar always points at the selected dataset)."""
@@ -283,11 +285,15 @@ class DatasetsMixin:
             return frame
         return frame[frame[key].fillna("").isin(allowed)]
 
+    # Time O(n log n + n c), space O(n c): n rows of c columns over all
+    # datasets.
     def _layout(self) -> MapLayout:
         """What every visible dataset draws, with the filter applied."""
         return layout_points(self.entries, self._legend_options(),
                              self._palette(), self._filtered_frame)
 
+    # Time O(n log n + n c), space O(n c): n rows of c columns over all
+    # datasets, plus one scatter for each group.
     def _push_points(self) -> None:
         """Rebuild the plotted points and legend from every visible
         dataset."""
@@ -339,6 +345,7 @@ class DatasetsMixin:
             self.set_status("Ready.")
         self._legend_warning = ""
 
+    # Time O(n log n), space O(n): n rows over all datasets.
     def on_filter(self) -> None:
         entry = self._active_entry()
         if entry is None:
@@ -352,6 +359,8 @@ class DatasetsMixin:
             self.set_status(f"Filter: showing {shown} of {total} points "
                             f"of {entry.name}.")
 
+    # Time O(n log n + n c) besides a refresh of the view, space O(n c): n rows
+    # of c columns over all datasets.
     def _zoom_to_data(self) -> None:
         frames = [e.dataset.frame for e in self.entries
                   if e.visible and len(e.dataset)]
@@ -382,6 +391,7 @@ class DatasetsMixin:
         self.panel.set_open_controls(choices, entry.open_by or "None",
                                      values, chosen)
 
+    # Time O(n log n), space O(n): n rows over all datasets.
     def on_open_by(self) -> None:
         """The open-symbol column changed: offer its values, starting on
         "Holotype" when there is one."""

@@ -231,6 +231,7 @@ def manual_order(override: dict | None) -> int:
 
 # ------------------------------------------------------------------ counts
 
+# Time O(n + u log u), space O(n): n rows, u distinct pairs of values.
 def legend_counts(frame: pd.DataFrame, color_key: str | None,
                   symbol_key: str | None) -> dict:
     """Point counts for legend rows.
@@ -290,6 +291,7 @@ def format_count(label: str, n: int, total: int, fmt: str) -> str:
 
 # ----------------------------------------------------------------- ordering
 
+# Time O(m log m), space O(m): m values.
 def order_labels(values, order: str, count_of=None) -> list:
     """Sort legend row values.
 
@@ -310,6 +312,7 @@ def order_labels(values, order: str, count_of=None) -> list:
     return values
 
 
+# Time O(m log m), space O(m): m values.
 def _ordered_rows(values, options: LegendOptions, count_of, override_of):
     """Legend row values in display order.
 
@@ -319,13 +322,15 @@ def _ordered_rows(values, options: LegendOptions, count_of, override_of):
     """
     values = list(values)
     if options.order == "manual":
-        return sorted(values, key=lambda v: (manual_order(override_of(v)),
-                                             values.index(v)))
+        # A stable sort, so rows sharing a position keep their order.
+        return sorted(values, key=lambda v: manual_order(override_of(v)))
     return order_labels(values, options.order, count_of)
 
 
 # ----------------------------------------------------------------- sections
 
+# Time O(n log n + m log m), space O(n + m): n rows, m legend rows. Without
+# nesting to look for, O(m log m).
 def legend_sections(frame: pd.DataFrame, color_key: str | None,
                     symbol_key: str | None, color_map: dict[str, str],
                     symbol_map: dict[str, str], color_label: str,
@@ -386,6 +391,7 @@ def _group_swatch(color: str, kids: list, symbol_map: dict,
     return PointStyle(color=color, marker=marker)
 
 
+# Time O(n + m log m), space O(n + m): n rows, m legend rows.
 def _nested_sections(frame, color_key, symbol_key, color_map, symbol_map,
                      shown_colors, shown_symbols, counts, prefix,
                      color_label, symbol_label, options, overrides) -> list:
@@ -454,6 +460,7 @@ def _section_title(options: LegendOptions, prefix: str, *parts: str) -> str:
     return prefix + (joined or "Key")
 
 
+# Time O(m log m), space O(m): m legend rows.
 def _crossed_sections(color_map, symbol_map, shown_colors, shown_symbols,
                       counts, prefix, color_label, symbol_label,
                       options, overrides) -> list:

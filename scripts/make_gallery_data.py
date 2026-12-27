@@ -32,6 +32,8 @@ def _read(name: str) -> gpd.GeoDataFrame:
     return gpd.read_file(next((SHAPES / name).glob("*.shp")))
 
 
+# Time about O(v log v) for the union besides reading the layer, space O(v): v
+# vertices.
 def countries(*names: str):
     gdf = _read("ne_10m_admin_0_countries")
     col = "NAME" if "NAME" in gdf else "name"
@@ -42,6 +44,8 @@ def countries(*names: str):
     return unary_union(found.geometry)
 
 
+# Time about O(v log v) for the union besides reading the layer, space O(v): v
+# vertices.
 def state(name: str):
     gdf = _read("ne_10m_admin_1_states_provinces")
     col = "name" if "name" in gdf else "NAME"
@@ -52,6 +56,8 @@ def state(name: str):
     return unary_union(found.geometry)
 
 
+# Time about O(v log v) for the union besides reading the layer, space O(v): v
+# vertices.
 def counties(state_code: str, *names: str):
     """The union of the named counties of one US state (postal code)."""
     gdf = _read("ne_10m_admin_2_counties")
@@ -63,16 +69,21 @@ def counties(state_code: str, *names: str):
     return unary_union(found.geometry)
 
 
+# Time about O(v log v) for the union besides reading the layer, space O(v): v
+# vertices.
 def land():
     return unary_union(_read("ne_50m_land").geometry)
 
 
+# Time about O(v log v), space O(v): v vertices.
 def coastal_water(width: float = 2.0):
     """Sea within *width* degrees of land: where sea turtles are recorded."""
     ld = land()
     return ld.buffer(width).difference(ld)
 
 
+# Time O(n / a) tries on average, 20,000 at most, space O(n): n points wanted,
+# a the share of the ellipses inside the mask.
 def sample(rng, mask, ellipses, n: int):
     """*n* points from the union of *ellipses* (cx, cy, rx, ry[, angle])
     that fall inside *mask*; the ellipses are sampled in proportion to
@@ -286,6 +297,7 @@ def build() -> dict[str, list[tuple[str, str, float, float]]]:
     return maps
 
 
+# Time and space O(n): n rows.
 def with_holotypes(rows):
     """Rows plus a Type status: the middle record of each species is its
     holotype, the rest are blank. Chosen from the finished rows, so the RNG

@@ -62,6 +62,7 @@ download_archive <- function(scale, category, name) {
   zip_path
 }
 
+# Time O(s) for s bytes in the archive, space O(f) for its f files.
 extract_archive <- function(zip_path, folder, wanted, junkpaths = TRUE) {
   # Unzip into a scratch folder and move it into place once complete, so a
   # failed extraction never leaves a folder that looks finished. unzip()
@@ -93,6 +94,7 @@ extract_archive <- function(zip_path, folder, wanted, junkpaths = TRUE) {
   folder
 }
 
+# Time and space O(s): the size of the file.
 load_natural_earth <- function(name, category, scale, member = NULL) {
   # Load a Natural Earth vector layer, downloading it if needed.
   zip_path <- download_archive(scale, category, name)
@@ -106,6 +108,7 @@ load_natural_earth <- function(name, category, scale, member = NULL) {
   data
 }
 
+# Time and space O(n): n values.
 normalize_values <- function(x) {
   # "1", "1.0", and 1 compare equal; everything else lower-cased text.
   x <- tolower(trimws(as.character(x)))
@@ -113,6 +116,7 @@ normalize_values <- function(x) {
   ifelse(is.na(numbers), x, as.character(numbers))
 }
 
+# Time and space O(f + k): f features, k values.
 filter_layer <- function(data, column, values, keep = TRUE) {
   # Keep (or drop) features whose column matches one of the values.
   if (is.null(column)) return(data)
@@ -125,6 +129,7 @@ filter_layer <- function(data, column, values, keep = TRUE) {
   if (keep) data[mask, ] else data[!mask, ]
 }
 
+# Time and space O(f): f features.
 zoom_filter <- function(data, threshold) {
   # Per-feature zoom culling like the app: min_zoom (or scalerank)
   # must be <= threshold for a marker to show.
@@ -140,6 +145,7 @@ zoom_filter <- function(data, threshold) {
   data[ranks <= threshold, ]
 }
 
+# Time O(c h), space O(c): c columns, h hints.
 find_column <- function(df, wanted, hints, what) {
   # Resolve a column by configured name, else by common-name hints.
   lowered <- tolower(trimws(names(df)))
@@ -160,6 +166,7 @@ find_column <- function(df, wanted, hints, what) {
                what, paste(names(df), collapse = ", ")))
 }
 
+# Time and space O(s): s characters in the file.
 load_points <- function(spec) {
   # Read one dataset (file or embedded CSV) with numeric lon/lat. Every
   # column is read as text, like PyMappr does, so labels such as "007",
@@ -188,6 +195,7 @@ load_points <- function(spec) {
   df[!bad, , drop = FALSE]
 }
 
+# Time and space O(n + g): n rows, g groups.
 point_labels <- function(df, spec) {
   # The legend label for every row: its group, renamed by label_map.
   raw <- point_groups(df, spec)
@@ -196,6 +204,7 @@ point_labels <- function(df, spec) {
   ifelse(is.na(mapped), raw, mapped)
 }
 
+# Time and space O(n): n rows.
 point_groups <- function(df, spec) {
   # The group every row belongs to, like PyMappr's grouping rules: the
   # value its styles are keyed by, before label_map renames it.
@@ -221,6 +230,7 @@ point_groups <- function(df, spec) {
   raw
 }
 
+# Time and space O(n + g): n rows over all datasets, g groups.
 load_all_points <- function() {
   # Every dataset's points as lon/lat plus the STYLE_* key each is drawn
   # with: its legend label, made unique where labels repeat.
@@ -245,6 +255,7 @@ load_all_points <- function() {
   sf::st_as_sf(merged, coords = c("lon", "lat"), crs = "EPSG:4326")
 }
 
+# Time and space O(n): n points on the ring.
 cap_ring <- function(lon0, lat0, radius, n) {
   # Lon/lat points `radius` degrees from (lon0, lat0), all the way round.
   az <- seq(0, 2 * pi, length.out = n)
@@ -256,6 +267,7 @@ cap_ring <- function(lon0, lat0, radius, n) {
   cbind(lon0 + dlon * 180 / pi, lat * 180 / pi)
 }
 
+# Time and space O(n): n longitudes on the ring, fixed at 361.
 pole_cap_coords <- function(lon0, lat0, radius, north) {
   # The boundary of a cap enclosing a pole: a dome traced by longitude and
   # closed along the pole. Sorting the traced ring by longitude instead
@@ -288,6 +300,8 @@ pole_cap_coords <- function(lon0, lat0, radius, north) {
         c(lons[1], boundary[1] * 180 / pi))
 }
 
+# Time O(n log n), space O(n): n points on the ring, fixed at 181, or at 361
+# over a pole.
 cap_polygon <- function(lon0, lat0, radius) {
   # A spherical cap (a lon/lat polygon), such as an orthographic globe's
   # near hemisphere, with +/-360 copies so a cap crossing the antimeridian
@@ -307,6 +321,7 @@ cap_polygon <- function(lon0, lat0, radius) {
     sf::st_union(sf::st_sfc(parts, crs = "EPSG:4326"))))
 }
 
+# Time about O(v log v), space O(v): v vertices.
 clip_lonlat <- function(data, cap = NULL, band = NULL, cut = NULL) {
   # Clip lon/lat data to a visible cap (lon0, lat0, radius) or a latitude
   # band (min, max) before it is reprojected; neither leaves it whole.
@@ -344,6 +359,7 @@ clip_lonlat <- function(data, cap = NULL, band = NULL, cut = NULL) {
     suppressMessages(suppressWarnings(sf::st_difference(data, hole))))
 }
 
+# Time and space O(v + s): v vertices in, s added along the edges.
 split_long_edges <- function(data) {
   # An edge is reprojected by its two ends only and drawn straight between
   # them, so none may be longer than a degree.
@@ -354,6 +370,7 @@ split_long_edges <- function(data) {
   sf::st_set_geometry(data, split)
 }
 
+# Time about O(v log v), space O(v): v vertices.
 to_map_crs <- function(data) {
   # Reproject into the map projection like the app: clip to the visible
   # cap / latitude band first; leave plain lon/lat data untouched.
@@ -362,6 +379,7 @@ to_map_crs <- function(data) {
   sf::st_transform(clip_lonlat(data, CLIP_CAP, band, CUT), MAP_CRS)
 }
 
+# Time and space O(n): n points.
 project_points <- function(data, clamp = TRUE) {
   # Points like the app: longitudes wrapped around a regional centre, then
   # clamped into the projection's usable band rather than clipped away,
@@ -407,6 +425,7 @@ wrap_offsets <- function() {
   offsets
 }
 
+# Time and space O(v): v vertices, for each of the at most three copies.
 wrapped <- function(data) {
   # `data` (already in the map projection) plus its wrapped world copies.
   offsets <- wrap_offsets()
@@ -421,6 +440,8 @@ wrapped <- function(data) {
   do.call(rbind, copies)
 }
 
+# Time and space O(s): the size of the file. Dissolving into continents takes
+# O(v log v): v vertices.
 load_layer <- function(layer) {
   # A configured Natural Earth layer in lon/lat, filtered (and dissolved
   # into continents, or culled by zoom) like the app.
@@ -437,6 +458,7 @@ load_layer <- function(layer) {
   zoom_filter(data, layer$min_zoom_max)
 }
 
+# Time about O(v log v), space O(v): v vertices.
 base_layer_geom <- function(layer) {
   # One ggplot2 geom_sf for a configured Natural Earth layer.
   data <- load_layer(layer)
@@ -465,6 +487,7 @@ layer_geom <- function(layer, data) {
   }
 }
 
+# Time and space O(l s): l grid lines of s points.
 graticule_layers <- function() {
   # The lon/lat grid as map lines, drawn at the app's grid z (above every
   # fill and line layer, below the points), plus the globe's horizon.
@@ -501,6 +524,7 @@ basemap_archives <- list(
   blue_marble = list(scale = "50m", cat = "raster", name = "HYP_50M_SR_W")
 )
 
+# Time and space O(p): p pixels in the raster.
 basemap_layers <- function() {
   # The raster basemap via terra + tidyterra (best effort: the
   # vector map still draws if these packages cannot be installed).
@@ -556,6 +580,7 @@ lat_label <- function(value) {
          sprintf("%g\u00b0%s", abs(value), ifelse(value < 0, "S", "N")))
 }
 
+# Time and space O(k + r): k keys, r renamed.
 legend_labels <- function(keys) {
   # The text shown for each STYLE_* key (they differ only where two
   # datasets share a label).
@@ -565,6 +590,7 @@ legend_labels <- function(keys) {
   unname(labels)
 }
 
+# Time and space O(n + g): n rows over all datasets, g groups.
 point_layers <- function() {
   # The datasets' points, with one legend row per STYLE_* entry in
   # LEGEND_ROWS order - including rows whose points are all off the map,
@@ -654,6 +680,8 @@ legend_text <- function(size, bold, italic, colour) {
                family = family)
 }
 
+# Time about O(v log v + n + p), space O(v + n + p): v vertices over all
+# layers, n rows over all datasets, p pixels in the basemap.
 build_map <- function() {
   p <- ggplot() + basemap_layers()
   grid_drawn <- FALSE
@@ -770,6 +798,7 @@ span_metres <- function(fx0, fx1, fy) {
   d
 }
 
+# Time and space O(1): at most five rows are measured.
 scale_reference_row <- function(fy) {
   # A row where the scale can actually be measured; the bar's own row is
   # preferred, because a bar should describe the scale where it stands.
@@ -824,6 +853,7 @@ corner_anchor <- function(corner, pad = 0.03) {
   c(x, y)
 }
 
+# Time and space O(1): at most six refinements, each measuring twice.
 fit_bar_width <- function(metres, x, row, right_anchored) {
   # The estimate is local, but a scale bar is long and the map scale varies
   # across it, so refine the width against the bar's own endpoints until the
@@ -1010,6 +1040,7 @@ compass_layers <- function() {
 
 # ----------------------------------------------------------- inset map
 
+# Time about O(v log v), space O(v): v vertices.
 to_inset_crs <- function(data) {
   # A lon/lat layer in the inset's CRS, clipped first like the app: to the
   # globe's visible cap or the projection's latitude band.
@@ -1018,6 +1049,7 @@ to_inset_crs <- function(data) {
     sf::st_transform(data, INSET$crs))
 }
 
+# Time and space O(v): v vertices, for each of the at most three copies.
 inset_copies <- function(data) {
   # `data` (in the inset's CRS) on each copy of the world the inset shows
   # part of: one across the antimeridian needs two.
@@ -1029,6 +1061,7 @@ inset_copies <- function(data) {
   }))
 }
 
+# Time and space O(n): n points.
 project_inset_points <- function(data) {
   # The user's points in the inset's CRS, like the app's inset: dropped,
   # not clamped, outside its projection's usable band, or where a globe's
@@ -1051,6 +1084,7 @@ project_inset_points <- function(data) {
   data[is.finite(xy[, 1]) & is.finite(xy[, 2]), ]
 }
 
+# Time and space O(n + g): n rows over all datasets, g groups.
 inset_point_layers <- function() {
   # Every dataset's points on the inset, in their STYLE_* styles: smaller
   # than on the map (point_scale of the marker area), with thinner
@@ -1074,6 +1108,8 @@ inset_point_layers <- function() {
                alpha = POINT_ALPHA))
 }
 
+# Time about O(v log v + n), space O(v + n): v vertices in the inset's layers,
+# n rows over all datasets.
 inset_plot <- function() {
   # The inset as a ggplot of its own, in its own CRS and limits: a white
   # map in a black frame, or a globe drawn as a white disk with its horizon

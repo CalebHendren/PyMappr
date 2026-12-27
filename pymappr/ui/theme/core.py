@@ -228,6 +228,7 @@ def dress(widget: tk.Misc) -> None:
     _dress(widget, drawn, _on_card(widget))
 
 
+# Time O(d), space O(1): the widget is d deep.
 def _on_card(widget) -> bool:
     parent = widget.master
     while parent is not None:
@@ -239,6 +240,7 @@ def _on_card(widget) -> bool:
     return False
 
 
+# Time O(w), space O(d): w widgets, nested d deep.
 def _dress(widget, drawn: bool, card: bool) -> None:
     if isinstance(widget, (tk.Tk, tk.Toplevel)):
         card = False

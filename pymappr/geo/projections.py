@@ -222,6 +222,7 @@ class Projection:
         lons, lats = _cap_ring(self.lon_0, self.lat_0, _HORIZON_RADIUS)
         return self.forward(lons, lats)
 
+    # Time and space O(n): n points.
     def _clip(self, lons: np.ndarray, lats: np.ndarray, clamp: bool):
         """Bring lon/lat into the projected region. Longitudes are first
         wrapped to within 180 degrees of a regional centre (175E is 185W
@@ -242,6 +243,7 @@ class Projection:
                            self.lon_0 + self.lon_halfspan)
         return lons, lats
 
+    # Time and space O(n): n points.
     def forward(self, lons, lats,
                 clamp: bool = True) -> tuple[np.ndarray, np.ndarray]:
         """Project lon/lat arrays into map coordinates. Coordinates the
@@ -267,6 +269,7 @@ class Projection:
                 ys = np.where(bad, np.nan, ys)
         return xs, ys
 
+    # Time and space O(n): n points.
     def inverse(self, xs, ys) -> tuple[np.ndarray, np.ndarray]:
         """Map coordinates back to lon/lat (non-finite where undefined)."""
         xs = np.asarray(xs, dtype=float)
@@ -277,6 +280,7 @@ class Projection:
             return _transformer(self.crs).transform(
                 xs, ys, direction="INVERSE")
 
+    # Time and space O(n): n points.
     def forward_repeated(self, lons, lats,
                          clamp: bool = True) -> tuple[np.ndarray, np.ndarray]:
         """:meth:`forward` for longitudes past +/-180, which land on the
@@ -288,6 +292,7 @@ class Projection:
         xs, ys = self.forward(lons - turns * 360.0, lats, clamp)
         return xs + turns * self.world_width, ys
 
+    # Time and space O(n): n points.
     def inverse_repeated(self, xs, ys) -> tuple[np.ndarray, np.ndarray]:
         """:meth:`inverse` for a view reaching onto the neighbouring copies
         of the world: longitudes run on past +/-180 there."""
@@ -345,6 +350,7 @@ class Projection:
         stop = min(east + near - middle, high)
         return (start, stop) if start < stop else (west, east)
 
+    # Time and space O(s), O(s^2) on a globe: s samples a side, fixed at 40.
     def project_extent(self, extent) -> tuple[float, float, float, float]:
         """Project a (lon0, lon1, lat0, lat1) box to a projected bbox.
 
@@ -416,6 +422,7 @@ def _transformer(crs: str):
     return Transformer.from_crs("EPSG:4326", crs, always_xy=True)
 
 
+# Time and space O(s): s samples a side, fixed at 60.
 def _bounds_from_grid(crs: str, lon0: float, lon1: float,
                       lat0: float, lat1: float) -> tuple[float, float, float, float]:
     """Projected bounding box of a lon/lat region, densified along the edges."""
@@ -433,6 +440,7 @@ def _bounds_from_grid(crs: str, lon0: float, lon1: float,
             float(ys[good].min()), float(ys[good].max()))
 
 
+# Time and space O(n): n points on the ring.
 def _cap_ring(lon_0: float, lat_0: float, radius_deg: float,
               n: int = 361) -> tuple[np.ndarray, np.ndarray]:
     """The lon/lat ring of points *radius_deg* great-circle degrees away
@@ -448,6 +456,8 @@ def _cap_ring(lon_0: float, lat_0: float, radius_deg: float,
     return lon_0 + np.degrees(dlon), np.degrees(lat)
 
 
+# Time O(n log n), space O(n), then O(1) while cached: n points on the ring,
+# fixed at 361.
 @lru_cache(maxsize=16)
 def _cap_clip(lon_0: float, lat_0: float,
               radius: float = CAP_CLIP_RADIUS):
@@ -471,6 +481,7 @@ def _cap_clip(lon_0: float, lat_0: float,
                         for off in (-360.0, 0.0, 360.0)])
 
 
+# Time and space O(n): n longitudes on the ring, fixed at 361.
 def _pole_cap_shell(lon_0: float, lat_0: float, radius: float,
                     north: bool) -> list:
     """The boundary of a cap that encloses a pole, as a lon/lat ring.
@@ -509,6 +520,8 @@ def _pole_cap_shell(lon_0: float, lat_0: float, radius: float,
     return shell
 
 
+# Time O(n log n), space O(n), then O(1) while cached: n points on the cap that
+# is cut out.
 @lru_cache(maxsize=16)
 def _band_clip(min_lat: float, max_lat: float, cut):
     """A regional map's latitude band as lon/lat geometry, less *cut* (see
@@ -559,6 +572,7 @@ def _or_default(value: float | None, default: float) -> float:
     return default if value is None or not math.isfinite(value) else value
 
 
+# Time and space O(n): n points on the horizon, fixed at 361.
 def _build_globe(lon_0: float | None, lat_0: float | None) -> Projection:
     lon0, lat0 = normalize_origin(_or_default(lon_0, 0.0),
                                   _or_default(lat_0, 0.0))

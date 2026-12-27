@@ -168,6 +168,8 @@ class CodeExportDialog(Dialog):
             return
         self._status.config(text=f"Saved to {path}")
 
+    # Time O(n log n + s), space O(n + s): n rows over all datasets, s
+    # characters written.
     def _save_directory(self) -> None:
         """Write a whole runnable project folder (script + data + README +
         dependency manifest) that an IDE can be pointed at directly."""

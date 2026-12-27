@@ -62,6 +62,7 @@ class Sketch:
                            width=max(round(width * OVERSAMPLE), 1))
         return self
 
+    # Time O(k + p), space O(k): k points, p pixels covered.
     def line(self, points, color, width) -> "Sketch":
         """A stroke with round ends and corners."""
         flat = [(x * OVERSAMPLE, y * OVERSAMPLE) for x, y in points]
@@ -73,6 +74,7 @@ class Sketch:
                                fill=color)
         return self
 
+    # Time O(k + p), space O(k): k points, p pixels covered.
     def polygon(self, points, fill) -> "Sketch":
         self._draw.polygon([(x * OVERSAMPLE, y * OVERSAMPLE)
                             for x, y in points], fill=fill)

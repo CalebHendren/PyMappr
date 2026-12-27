@@ -117,6 +117,7 @@ EXTRA_LAYERS = [
 _ZIP_MAGIC = b"PK\x03\x04"
 
 
+# Time O(s) for each try, space O(1), as it goes in blocks: s bytes.
 def download(scale: str, category: str, name: str, dest: Path,
              retries: int = 3) -> Path:
     if dest.exists() and zipfile.is_zipfile(dest):
@@ -150,6 +151,7 @@ def download(scale: str, category: str, name: str, dest: Path,
     raise RuntimeError(f"all mirrors failed for {name}: {last_exc}")
 
 
+# Time O(s), space O(m): s bytes in all the archives, m in the largest file.
 def fetch_vectors(force: bool) -> None:
     for scale, category, name, *probe in VECTOR_LAYERS:
         probe_shp = probe[0] if probe else f"{name}.shp"
@@ -169,6 +171,7 @@ def fetch_vectors(force: bool) -> None:
         print(f"  ready    {name}")
 
 
+# Time O(p) for each raster, space O(p): p pixels.
 def fetch_basemap(force: bool) -> None:
     from PIL import Image
 
@@ -268,6 +271,7 @@ def _source_url(source: tuple[str, str]) -> str:
     raise RuntimeError(f"unknown source kind: {kind}")
 
 
+# Time O(s), space O(m): s bytes in the archive, m in the largest file.
 def _extract_extra(zip_bytes: bytes, out_dir: Path, target: str,
                    member: str | None) -> None:
     """Extract one shapefile (and its siblings) from *zip_bytes*, renaming it
