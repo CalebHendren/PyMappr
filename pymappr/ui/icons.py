@@ -66,11 +66,17 @@ ICONS: dict[str, list] = {
                   (15.5, 9.5)]),
         ("line", [(12, 15), (12, 2.8)]),
         ("line", [(8.4, 6.2), (12, 2.6), (15.6, 6.2)])],
-    # A window with its inspector on the left, and on the right.
+    # A window with its inspector on the left, at the bottom, and on the
+    # right.
     "inspector-left": [
         ("line", [(3, 4.5), (21, 4.5), (21, 19.5), (3, 19.5), (3, 4.5)]),
         ("line", [(9.5, 4.5), (9.5, 19.5)]),
         ("line", [(5.4, 8), (7, 8)]), ("line", [(5.4, 11), (7, 11)])],
+    "inspector-bottom": [
+        ("line", [(3, 4.5), (21, 4.5), (21, 19.5), (3, 19.5), (3, 4.5)]),
+        ("line", [(3, 13), (21, 13)]),
+        ("line", [(5.4, 16.2), (7, 16.2)]),
+        ("line", [(9.4, 16.2), (11, 16.2)])],
     "inspector": [
         ("line", [(3, 4.5), (21, 4.5), (21, 19.5), (3, 19.5), (3, 4.5)]),
         ("line", [(14.5, 4.5), (14.5, 19.5)]),

@@ -102,16 +102,13 @@ EXTRA_LAYERS = [
      ("zenodo", "3261807"),
      None,
      "Conservation International Biodiversity Hotspots (2016.1), CC-BY"),
-    ("marine_ecoregions",
-     # WWF's own copy of the authors' archive. Its metadata forbids passing
-     # the data on without their approval, so packaging/pymappr.spec leaves
-     # this layer out of the installers.
-     ("direct",
-      "https://files.worldwildlife.org/wwfcmsprod/files/Publication/file/"
-      "7gger8mmke_MEOW_FINAL.zip"),
-     None,
-     "Marine Ecoregions of the World (Spalding et al. 2007), WWF/TNC; not "
-     "to be redistributed"),
+    # In place of the WWF/TNC marine ecoregions, whose terms forbid passing
+    # them on.
+    ("marine_provinces",
+     ("zenodo", "24752821"),
+     "Longhurst_world_v4_2010",
+     "Longhurst's marine provinces (Longhurst 2006; Flanders Marine "
+     "Institute 2009), from EMODnet Ingestion, CC-BY 4.0"),
 ]
 
 _ZIP_MAGIC = b"PK\x03\x04"

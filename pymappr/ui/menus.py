@@ -161,7 +161,8 @@ class Menus:
                   shift=True)
         self._inspector_index = menu.index("end")
         side = tk.Menu(menu, tearoff=0)
-        for value, label in (("left", "Left"), ("right", "Right")):
+        for value, label in (("left", "Left"), ("right", "Right"),
+                             ("bottom", "Bottom")):
             side.add_radiobutton(
                 label=label, value=value, variable=app._inspector_side,
                 command=app.on_inspector_side)

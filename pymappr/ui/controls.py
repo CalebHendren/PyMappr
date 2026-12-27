@@ -321,10 +321,19 @@ class ColorWell(Drawn):
 
 class ScrollArea(ttk.Frame):
     """A vertically scrolling page; put widgets in ``body``. Its scroll
-    bar shows only when there is something to scroll to."""
+    bar shows only when there is something to scroll to.
 
-    def __init__(self, master, width: int, height: int | None = None):
+    With *column*, a page wide enough for several columns of that width
+    sets what is packed in ``body`` out in them, in order: down the first,
+    then down the next."""
+
+    def __init__(self, master, width: int, height: int | None = None,
+                 column: int | None = None):
         super().__init__(master)
+        self._column = column
+        self._columns: list[ttk.Frame] = []
+        # What is packed in the body and how, once it has been in columns.
+        self._packed: list[tuple[tk.Widget, dict]] = []
         self.canvas = tk.Canvas(
             self, width=width, highlightthickness=0, borderwidth=0,
             yscrollincrement=theme.px(8),
@@ -341,13 +350,49 @@ class ScrollArea(ttk.Frame):
         self._bar.grid(row=0, column=1, sticky="ns")
         self.body.bind("<Configure>", lambda _e: self.canvas.configure(
             scrollregion=self.canvas.bbox("all")))
-        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(
-            self._window, width=e.width))
+        self.canvas.bind("<Configure>", self._on_resize)
         self.canvas.bind("<Enter>", self._grab_wheel)
         self.canvas.bind("<Leave>", self._release_wheel)
         # Closed with the pointer inside, it is never left.
         self.canvas.bind("<Destroy>", self._release_wheel)
         self._scrolls = True
+
+    def _on_resize(self, event) -> None:
+        self.canvas.itemconfigure(self._window, width=event.width)
+        if self._column:
+            self._set_columns(max(event.width // self._column, 1))
+
+    # Time O(k log h), space O(k + c): k widgets, h their height together, c
+    # columns. O(1) while the number of columns stays as it is.
+    def _set_columns(self, count: int) -> None:
+        if count == max(len(self._columns), 1):
+            return
+        if not self._packed:
+            for widget in self.body.pack_slaves():
+                options = widget.pack_info()
+                del options["in"]
+                self._packed.append((widget, options))
+        # Measured before they are taken out, and the old columns emptied
+        # before they go: a frame takes only one of pack and grid at a time.
+        heights = [widget.winfo_reqheight() for widget, _ in self._packed]
+        for widget, _options in self._packed:
+            widget.pack_forget()
+        for index, column in enumerate(self._columns):
+            self.body.columnconfigure(index, weight=0, uniform="")
+            column.destroy()
+        self._columns = []
+        if count > 1:
+            for index in range(count):
+                column = ttk.Frame(self.body)
+                column.lower()      # under the widgets packed in it
+                column.grid(row=0, column=index, sticky="new")
+                self.body.columnconfigure(index, weight=1, uniform="columns")
+                self._columns.append(column)
+        places = (even_columns(heights, count) if count > 1
+                  else [0] * len(heights))
+        for (widget, options), place in zip(self._packed, places):
+            widget.pack(in_=self._columns[place] if count > 1 else self.body,
+                        **options)
 
     def _on_view(self, first: str, last: str) -> None:
         self._bar.set(first, last)
@@ -374,6 +419,32 @@ class ScrollArea(ttk.Frame):
         ScrollArea._owner = None
         for sequence in WHEEL:
             self.canvas.unbind_all(sequence)
+
+
+# Time O(k log h), space O(k): k heights that come to h together.
+def even_columns(heights: list[int], count: int) -> list[int]:
+    """The column each of *heights* goes in, to keep their order and make
+    the tallest of *count* columns as short as it can be. None is left empty
+    while there is something to put in it."""
+    def fill(limit: int) -> list[int]:
+        places, column, used = [], 0, 0
+        for index, height in enumerate(heights):
+            left = len(heights) - index
+            if index and (used + height > limit
+                          or left < count - column):
+                column, used = column + 1, 0
+            used += height
+            places.append(column)
+        return places
+
+    low, high = max(heights, default=0), sum(heights)
+    while low < high:
+        middle = (low + high) // 2
+        if fill(middle)[-1] < count:
+            high = middle
+        else:
+            low = middle + 1
+    return fill(low)
 
 
 def hide_when_idle(bar: ttk.Scrollbar, **pack):

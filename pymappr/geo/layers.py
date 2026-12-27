@@ -194,18 +194,18 @@ LAYER_SPECS = {
     # ------------------------------------------ biodiversity & ecoregions
     # Optional overlays from external open datasets (see scripts/fetch_data.py):
     # Conservation International biodiversity hotspots, RESOLVE terrestrial
-    # ecoregions, and WWF/TNC marine ecoregions.
+    # ecoregions, and Longhurst's marine provinces.
     "biodiversity": LayerSpec("biodiversity", "biodiversity_hotspots",
                               "polygon"),
     "ecoregions": LayerSpec("ecoregions", "ecoregions_2017", "polygon"),
-    "marine_ecoregions": LayerSpec("marine_ecoregions", "marine_ecoregions",
-                                   "polygon"),
+    "marine_provinces": LayerSpec("marine_provinces", "marine_provinces",
+                                  "polygon"),
 }
 
 # Layers whose data is fetched from external sources rather than Natural
 # Earth; they are optional and absent until scripts/fetch_data.py downloads
 # them, so the app checks availability before drawing them.
-OPTIONAL_LAYERS = frozenset({"biodiversity", "ecoregions", "marine_ecoregions"})
+OPTIONAL_LAYERS = frozenset({"biodiversity", "ecoregions", "marine_provinces"})
 
 # Derived layers: filtered or assembled views of the specs above.
 # key -> (source key, filter). The filter receives the source frame.

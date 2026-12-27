@@ -19,7 +19,8 @@ from pymappr.files import projects
 from pymappr.geo.layers import LayerStore
 from pymappr.ui import controls, simpledialog, theme
 from pymappr.ui.controls import (ColorWell, ScrollArea, TabView, ToolItem,
-                                 group, note, wheel_steps)
+                                 group, note, wheel_steps,
+                                 even_columns)
 from pymappr.ui.dialog import Dialog
 from pymappr.ui.icons import ICONS
 from pymappr.ui.theme import core, system
@@ -332,8 +333,11 @@ def test_the_inspector_can_be_put_away_and_brought_back(window):
 
 @pytest.mark.parametrize("stored, side", [
     ({}, "right"), ({"inspector_side": "left"}, "left"),
-    ({"inspector_side": "right"}, "right"), ({"inspector_side": 3}, "right")])
-def test_the_inspector_is_on_the_right_until_left_is_picked(
+    ({"inspector_side": "right"}, "right"),
+    ({"inspector_side": "bottom"}, "bottom"),
+    ({"inspector_side": "top"}, "right"), ({"inspector_side": 3}, "right"),
+    ({"inspector_side": ["left"]}, "right")])
+def test_the_inspector_is_on_the_right_until_another_side_is_picked(
         monkeypatch, stored, side):
     monkeypatch.setattr(projects, "load_settings", lambda: stored)
     assert projects.inspector_side() == side
@@ -365,8 +369,85 @@ def test_the_inspector_moves_to_the_side_picked(window):
         assert not window.panel.winfo_manager()
         window.toggle_inspector()
         assert side() == "right"
+        assert window.panel.pack_info()["fill"] == "y"
+        pick("bottom")
+        assert projects.inspector_side() == "bottom"
+        assert side() == "bottom"
+        assert window.panel.pack_info()["fill"] == "x"
+        assert str(window._panel_edge["orient"]) == "horizontal"
+        assert window.toolbar_row.inspector_item.icon == "inspector-bottom"
+        window.toggle_inspector()
+        window.toggle_inspector()
+        assert side() == "bottom"
+        pick("left")
+        assert window.panel.pack_info()["fill"] == "y"
+        assert str(window._panel_edge["orient"]) == "vertical"
     finally:
         pick("right")
+
+
+def test_a_wide_page_is_set_out_in_columns_and_back(window):
+    area = window.root.nametowidget(window.panel.notebook.tabs()[0])
+    body = area.body
+
+    def look():
+        return [(widget, {**widget.pack_info(), "in": None})
+                for widget in body.winfo_children()
+                if widget.winfo_manager() == "pack"]
+
+    before, order = look(), body.pack_slaves()
+    assert len(order) == 4
+    try:
+        area._set_columns(3)
+        assert not body.pack_slaves()
+        columns = area._columns
+        assert body.grid_slaves(row=0) == columns[::-1]
+        assert all(column.pack_slaves() for column in columns)
+        # Read down each column in turn, the order is the old one.
+        assert [widget for column in columns
+                for widget in column.pack_slaves()] == order
+        assert look() == before
+        area._set_columns(6)        # more than there are groups
+        assert [len(column.pack_slaves()) for column in area._columns] == [
+            1, 1, 1, 1, 0, 0]
+    finally:
+        area._set_columns(1)
+    assert body.pack_slaves() == order and look() == before
+    assert not area._columns and not body.grid_slaves()
+
+
+@pytest.mark.parametrize("heights, count, places", [
+    ([], 3, []),
+    ([5], 3, [0]),
+    ([5, 5, 5], 1, [0, 0, 0]),
+    ([100, 100, 100, 500], 4, [0, 1, 2, 3]),
+    ([500, 100, 100, 100], 2, [0, 1, 1, 1]),
+    ([100, 100, 100, 500], 2, [0, 0, 0, 1]),
+    ([0, 0, 0], 2, [0, 0, 1])])
+def test_columns_keep_the_order_and_come_out_even(heights, count, places):
+    assert even_columns(heights, count) == places
+
+
+def test_no_split_into_columns_is_shorter():
+    from itertools import combinations
+    from random import Random
+
+    random = Random(4)
+    for _ in range(200):
+        heights = [random.randint(1, 60) for _ in range(random.randint(1, 8))]
+        count = random.randint(1, 4)
+        used = min(count, len(heights))
+
+        def tallest(places):
+            return max(sum(h for h, p in zip(heights, places) if p == column)
+                       for column in range(used))
+
+        places = even_columns(heights, count)
+        assert places == sorted(places) and set(places) == set(range(used))
+        splits = ([sum(index >= cut for cut in cuts)
+                   for index in range(len(heights))]
+                  for cuts in combinations(range(1, len(heights)), used - 1))
+        assert tallest(places) == min(map(tallest, splits))
 
 
 def test_the_toolbar_follows_matplotlibs_tools(window):

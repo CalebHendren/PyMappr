@@ -17,7 +17,7 @@ from pymappr.ui.tooltip import Tooltip
 
 class ControlPanel(ttk.Frame, WidgetsMixin, DataTabMixin, MapTabMixin,
                    LayersTabMixin, ValuesMixin):
-    """The tabbed inspector beside the map. It owns the Tk variables and forwards
+    """The tabbed inspector beside or below the map. It owns the Tk variables and forwards
     changes to the app's handler methods; the app owns the renderer and
     the data."""
 

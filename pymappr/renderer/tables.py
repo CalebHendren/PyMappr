@@ -52,8 +52,8 @@ FILL_LAYERS = {
     "disputed": ("disputed", "#e8b4b8", "#b03a48", 0.5, 0.75, 0.66),
     # Optional biodiversity / ecoregion overlays (translucent thematic fills).
     "ecoregions": ("ecoregions", "#8fbf6f", "#4e7a3a", 0.25, 0.42, 0.44),
-    "marine_ecoregions": ("marine_ecoregions", "#5fa8c4", "#2d6b8b",
-                          0.25, 0.42, 0.43),
+    "marine_provinces": ("marine_provinces", "#5fa8c4", "#2d6b8b",
+                         0.5, 0.42, 0.43),
     "biodiversity": ("biodiversity", "#e0954a", "#a85f16", 0.5, 0.5, 0.53),
 }
 

@@ -110,6 +110,15 @@ def test_an_open_ring_in_a_shapefile_is_closed(tmp_path):
     assert frame.geometry[0].area == 100
 
 
+def test_the_marine_layer_is_one_that_may_be_passed_on():
+    fetch = _fetch_data_module()
+    credits = {target: credit for target, _src, _member, credit
+               in fetch.EXTRA_LAYERS}
+    assert "marine_ecoregions" not in credits
+    assert "marine_ecoregions" not in LAYER_SPECS
+    assert all("CC-BY" in credit for credit in credits.values())
+
+
 def test_packages_leave_out_the_layer_that_may_not_be_passed_on():
     spec = (REPO_ROOT / "packaging" / "pymappr.spec").read_text("utf-8")
     assert 'NOT_REDISTRIBUTED = {"marine_ecoregions"}' in spec

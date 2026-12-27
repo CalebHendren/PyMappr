@@ -8,7 +8,8 @@ import tkinter as tk
 from tkinter import ttk
 
 from pymappr.ui import theme
-from pymappr.ui.control_panel.tables import PANEL_WIDTH, TYPING_PAUSE_MS
+from pymappr.ui.control_panel.tables import (PANEL_HEIGHT, PANEL_WIDTH,
+                                             TYPING_PAUSE_MS)
 from pymappr.ui.controls import (ColorWell, ScrollArea, button_row, form_row,
                                  group, note)
 
@@ -18,7 +19,9 @@ class WidgetsMixin:
 
     def _scroll_tab(self, title: str) -> ttk.Frame:
         """Add a tab wrapping a vertically scrollable frame."""
-        area = ScrollArea(self.notebook, width=theme.px(PANEL_WIDTH))
+        width = theme.px(PANEL_WIDTH)
+        area = ScrollArea(self.notebook, width=width,
+                          height=theme.px(PANEL_HEIGHT), column=width)
         self.notebook.add(area, text=title)
         return area.body
 

@@ -21,8 +21,8 @@ _init = (REPO_ROOT / "pymappr" / "__init__.py").read_text(encoding="utf-8")
 VERSION = next(line.split('"')[1] for line in _init.splitlines()
                if line.startswith("__version__"))
 
-# Layers fetch_data.py downloads for whoever runs it, but whose terms do not
-# let a package carry them.
+# Layers whose terms do not let a package carry them. fetch_data.py stopped
+# downloading this one after 1.36.0, but a data folder may still have it.
 NOT_REDISTRIBUTED = {"marine_ecoregions"}
 
 datas = [
