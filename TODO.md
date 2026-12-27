@@ -19,7 +19,7 @@
       `set_inspector_side` in `pymappr/ui/toolbar.py`, and `inspector_side` in
       `pymappr/files/projects.py`, which reads any value but "left" as "right".
 
-## Done in 1.37.0
+## Done after 1.36.0
 
 Bugs found while porting PyMappr to FerroAtlas, checked on 2026-12-27 against
 version 1.36.0 (`1585a25`). All were reproduced except where it says otherwise.
