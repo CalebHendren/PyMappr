@@ -6,7 +6,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import messagebox
 
-from pymappr.ui.control_panel import INSET_REGION_LABELS, name_for
+from pymappr.styling.choices import INSET_REGION_LABELS, name_for
 
 
 class MapSettingsMixin:

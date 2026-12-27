@@ -128,6 +128,50 @@ renders, are in [`docs/images/`](docs/images).
 - Projects (`.pymappr` files) save your datasets and settings, with
   autosave/restore, and export/import for sharing.
 
+### Command line
+
+The same maps, without the window. `render` makes one, `batch` makes many:
+
+```bash
+pymappr render points.csv --combine Genus,Species --preset Standard -o fig1.tif
+pymappr render fig1.pymappr --data new.csv -o fig2.tif     # the same map, new data
+pymappr batch points.csv --by Species --preset Standard --same-area --out-dir maps
+pymappr render points.csv --set map.projection=Robinson --set map.ocean=blue -o map.pdf
+```
+
+A project saved in the app works as a template: set a map up once in the
+window, then give it other data. It is drawn at the size it had in the window
+unless `--size` says otherwise. `pymappr options` lists every setting `--set`
+takes, `pymappr inspect` shows what a file holds, and `pymappr render --help`
+the rest.
+
+| Installed from | Type |
+|----------------|------|
+| Linux package  | `pymappr` |
+| Linux archive  | `PyMappr/PyMappr` |
+| macOS          | `/Applications/PyMappr.app/Contents/MacOS/PyMappr` |
+| Windows        | `pymappr-cli.exe`, in the folder PyMappr was installed to |
+| Source         | `python -m pymappr` |
+
+### MCP server
+
+`pymappr mcp` lets an AI agent make maps through the
+[Model Context Protocol](https://modelcontextprotocol.io): it can read a data
+file, plot and style it, look at the map, and save it. Most clients take an
+entry such as this one (the command is the one from the table above):
+
+```json
+{
+  "mcpServers": {
+    "pymappr": { "command": "pymappr", "args": ["mcp"] }
+  }
+}
+```
+
+It runs on your computer and uses no network. It reads the files the agent
+names and writes only where the agent is told to save, and it replaces a file
+only when asked to.
+
 ### Light and dark
 
 PyMappr follows your system's appearance. **View > Appearance** holds it to
@@ -267,6 +311,9 @@ Project layout:
 - `pymappr/updates.py` - daily update check against the GitHub releases API
 - `pymappr/app.py` - the main window, put together from the handler mixins in
   `pymappr/handlers/` (project files, state, datasets, presets, map settings)
+- `pymappr/headless/` - maps without the window: `document.py` is a map to
+  build up and save, `settings.py` its settings by name, `cli.py` the command
+  line and `mcp_server.py` the MCP server
 - `pymappr/ui/` - the Tkinter interface: the toolbar, the menus, the dialogs
   (all built on `dialog.py`) and the shared controls (`controls.py`)
 - `pymappr/ui/control_panel/` - the inspector beside the map (one module per

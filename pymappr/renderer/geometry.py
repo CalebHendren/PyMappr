@@ -124,6 +124,24 @@ def lon_span(lons) -> tuple[float, float]:
     return float(values[widest + 1]), float(values[widest] + 360.0)
 
 
+def points_extent(lons, lats) -> tuple[float, float, float, float]:
+    """The (west, east, south, north) that frames these points with some room
+    around them."""
+    # The shortest span, so points either side of the antimeridian (Fiji and
+    # Samoa) frame the Pacific, not the whole world.
+    x0, x1 = lon_span(lons)
+    y0, y1 = float(np.nanmin(lats)), float(np.nanmax(lats))
+    pad_x = max((x1 - x0) * 0.15, 2.0)
+    pad_y = max((y1 - y0) * 0.15, 2.0)
+    if x1 > 180:  # across the antimeridian: no 180 edge to stop at
+        west, east = x0 - pad_x, x1 + pad_x
+    else:
+        west, east = max(x0 - pad_x, -180.0), min(x1 + pad_x, 180.0)
+    if east - west >= 360.0:
+        west, east = -180.0, 180.0
+    return west, east, max(y0 - pad_y, -90.0), min(y1 + pad_y, 90.0)
+
+
 def _norm_lon(value: float) -> float:
     return (value + 180.0) % 360.0 - 180.0
 

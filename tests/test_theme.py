@@ -340,29 +340,31 @@ def test_the_inspector_is_on_the_right_until_left_is_picked(
 
 
 def test_the_inspector_moves_to_the_side_picked(window):
-    def places():
-        window.root.update_idletasks()
-        return [widget.winfo_x() for widget in
-                (window.panel, window._panel_edge, window._map_frame)]
+    def side():
+        # Not where they are on the screen: Windows lays nothing out in a
+        # hidden window. The map takes what the two before it leave.
+        parts = [window.panel, window._panel_edge, window._map_frame]
+        assert [widget for widget in window.root.pack_slaves()
+                if widget in parts] == parts
+        sides = {part.pack_info()["side"] for part in parts[:2]}
+        assert len(sides) == 1
+        return sides.pop()
 
     def pick(side):
         window._inspector_side.set(side)
         window.on_inspector_side()
 
-    panel, edge, area = places()
-    assert area < edge < panel
+    assert side() == "right"
     try:
         pick("left")
         assert projects.inspector_side() == "left"
-        panel, edge, area = places()
-        assert panel < edge < area
+        assert side() == "left"
         assert window.toolbar_row.inspector_item.icon == "inspector-left"
         window.toggle_inspector()
         pick("right")                   # while hidden: stays hidden
         assert not window.panel.winfo_manager()
         window.toggle_inspector()
-        panel, edge, area = places()
-        assert area < edge < panel
+        assert side() == "right"
     finally:
         pick("right")
 

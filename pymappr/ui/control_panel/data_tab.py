@@ -6,12 +6,11 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from pymappr.styling.choices import LEGEND_ROWS, name_for, style_fields
 from pymappr.styling.legend import LegendOptions
 from pymappr.styling.styles import (DEFAULT_PALETTE_NAME, PALETTES,
                                     POINT_EDGE_COLOR, POINT_EDGE_WIDTH)
 from pymappr.ui import theme
-from pymappr.ui.control_panel.tables import (LEGEND_ROWS, _style_fields,
-                                             name_for)
 from pymappr.ui.controls import form_row, hide_when_idle
 
 
@@ -159,7 +158,7 @@ class DataTabMixin:
             return
         if kind == "style":
             row = form_row(sec, label)
-            for name, text in reversed(_style_fields(field)):
+            for name, text in reversed(style_fields(field)):
                 var = tk.BooleanVar(value=getattr(defaults, name))
                 ttk.Checkbutton(row, text=text, variable=var, width=2,
                                 style=f"{text}.Toolbutton",

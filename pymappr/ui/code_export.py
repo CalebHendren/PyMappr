@@ -20,11 +20,11 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from pymappr.export import codegen
+from pymappr.export.image import parse_print_width
 from pymappr.files import projects
 from pymappr.ui import theme
 from pymappr.ui.controls import hide_when_idle, note
 from pymappr.ui.dialog import Dialog
-from pymappr.ui.save_image import parse_print_width
 
 NOTE = ("The script downloads its base layers from Natural Earth, so you "
         "can open it in an IDE and click Run. If a package it needs is "

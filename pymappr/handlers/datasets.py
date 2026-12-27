@@ -10,16 +10,14 @@ import pandas as pd
 
 from pymappr.files.data_loader import (
     OPEN_FILETYPES, PointDataset, build_dataset, build_manual_dataset,
-    combine_name_columns, far_points, guess_mapping, headers_look_like_data,
-    list_sheets, read_table)
+    combine_name_columns, far_points, guess_mapping, list_sheets, open_table,
+    read_table)
 from pymappr.files.projects import DatasetEntry
-from pymappr.renderer.geometry import lon_span
+from pymappr.renderer.geometry import points_extent
 from pymappr.styling.layout import (
-    MapLayout, column_key, column_values, layout_points)
+    MapLayout, column_values, layout_points, legend_warning)
 from pymappr.styling.legend import LegendOptions
-from pymappr.styling.styles import (
-    LEGIBLE_MARKER_LIMIT, PointStyle, apply_override, marker_load,
-    resolve_nesting, row_key)
+from pymappr.styling.styles import PointStyle, apply_override, row_key
 from pymappr.ui.column_mapper import ColumnMapperDialog
 from pymappr.ui.combine_columns import CombineColumnsDialog
 from pymappr.ui.manual_entry import ManualEntryDialog
@@ -95,14 +93,8 @@ class DatasetsMixin:
             return
         try:
             sheets = list_sheets(path)
-            first_sheet = sheets[0] if sheets else None
-            frame = read_table(path, headers=True, sheet=first_sheet)
-            # Don't assume the first row is headers: if it looks like data
-            # (e.g. coordinates), start with it treated as data. The user
-            # can flip the choice in the dialog either way.
-            headers = not headers_look_like_data(frame)
-            if not headers:
-                frame = read_table(path, headers=False, sheet=first_sheet)
+            # The user can flip the choice about headers in the dialog.
+            frame, headers = open_table(path, sheets[0] if sheets else None)
             guess = guess_mapping(frame)
         except Exception as exc:  # noqa: BLE001 - show any read error
             messagebox.showerror("Could not read file", str(exc),
@@ -296,29 +288,11 @@ class DatasetsMixin:
 
     def _warn_marker_load(self, visible: list[DatasetEntry],
                           options: LegendOptions) -> None:
-        """Say so when a symbol column asks for more shapes than stay
-        tellable apart, or when forced nesting is quietly hiding rows,
-        rather than drawing a map the legend does not describe."""
-        if self._warn_forced_nesting(visible, options):
-            return
-        worst, worst_entry = 0, None
-        for entry in visible:
-            symbol_key = column_key(entry, entry.symbol_by)
-            if symbol_key is None:
-                continue
-            load = marker_load(entry.dataset.frame,
-                               column_key(entry, entry.color_by),
-                               symbol_key, options.hierarchy,
-                               self._palette())
-            if load > worst:
-                worst, worst_entry = load, entry
-        if worst > LEGIBLE_MARKER_LIMIT and worst_entry is not None:
-            self._set_legend_warning(
-                f"{worst_entry.name}: \N{LEFT DOUBLE QUOTATION MARK}"
-                f"{worst_entry.symbol_by}\N{RIGHT DOUBLE QUOTATION MARK} "
-                f"needs {worst} shapes, more than the {LEGIBLE_MARKER_LIMIT} "
-                "that stay easy to tell apart. Consider a Color by column "
-                "that groups them, or filtering to fewer values.")
+        """Say so when the legend cannot describe the map, rather than draw
+        one it does not."""
+        text = legend_warning(visible, options, self._palette())
+        if text:
+            self._set_legend_warning(text)
         else:
             # Switching Hierarchy changes how many shapes are needed, so a
             # warning that no longer applies has to come down with it.
@@ -339,32 +313,6 @@ class DatasetsMixin:
             self.set_status("Ready.")
         self._legend_warning = ""
 
-    def _warn_forced_nesting(self, visible: list[DatasetEntry],
-                             options: LegendOptions) -> bool:
-        """Warn when "Always nest" is applied to columns that genuinely
-        cross. Each symbol value then appears under several colours on the
-        map but only once in the legend, so the key stops describing the
-        map. Returns True when a warning was shown."""
-        if options.hierarchy != "always":
-            return False
-        for entry in visible:
-            color_key = column_key(entry, entry.color_by)
-            symbol_key = column_key(entry, entry.symbol_by)
-            if symbol_key is None or color_key is None:
-                continue
-            frame = entry.dataset.frame
-            if resolve_nesting(frame, color_key, symbol_key, "auto"):
-                continue
-            self._set_legend_warning(
-                f"{entry.name}: \N{LEFT DOUBLE QUOTATION MARK}"
-                f"{entry.symbol_by}\N{RIGHT DOUBLE QUOTATION MARK} does not "
-                f"nest inside \N{LEFT DOUBLE QUOTATION MARK}"
-                f"{entry.color_by}\N{RIGHT DOUBLE QUOTATION MARK}, so each "
-                "shape is listed under the first color it appears in. Set "
-                "Hierarchy to Auto for two independent keys.")
-            return True
-        return False
-
     def on_filter(self) -> None:
         entry = self._active_entry()
         if entry is None:
@@ -383,20 +331,9 @@ class DatasetsMixin:
                   if e.visible and len(e.dataset)]
         if not frames:
             return
-        # The shortest span, so points either side of the antimeridian
-        # (Fiji and Samoa) frame the Pacific, not the whole world.
-        x0, x1 = lon_span(np.concatenate([frame["lon"].to_numpy()
-                                          for frame in frames]))
-        y0 = min(frame["lat"].min() for frame in frames)
-        y1 = max(frame["lat"].max() for frame in frames)
-        pad_x = max((x1 - x0) * 0.15, 2.0)
-        pad_y = max((y1 - y0) * 0.15, 2.0)
-        if x1 > 180:  # across the antimeridian: no 180 edge to stop at
-            west, east = x0 - pad_x, x1 + pad_x
-        else:
-            west, east = max(x0 - pad_x, -180), min(x1 + pad_x, 180)
-        self.renderer.set_extent((west, east,
-                                  max(y0 - pad_y, -90), min(y1 + pad_y, 90)))
+        self.renderer.set_extent(points_extent(
+            np.concatenate([frame["lon"].to_numpy() for frame in frames]),
+            np.concatenate([frame["lat"].to_numpy() for frame in frames])))
         self.toolbar.update()  # make this view the toolbar's Home
         self.renderer.redraw()
 

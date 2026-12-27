@@ -8,17 +8,14 @@ import tkinter as tk
 
 from pymappr.geo.projections import (default_origin, has_custom_origin,
                                      normalize_origin)
+from pymappr.styling.choices import (COMPASS_STYLE_LABELS, GRATICULE_CHOICES,
+                                     ORIENTATION_LABELS, SCALE_LENGTH_LABELS,
+                                     SCALE_STYLE_LABELS, SCALE_UNIT_LABELS,
+                                     legend_fields, name_for)
 from pymappr.styling.decorations import CompassOptions, ScaleBarOptions
 from pymappr.styling.legend import LegendOptions
 from pymappr.styling.styles import (POINT_EDGE_COLOR, POINT_EDGE_WIDTH,
                                     palette_for)
-from pymappr.ui.control_panel.tables import (COMPASS_STYLE_LABELS,
-                                             GRATICULE_CHOICES,
-                                             ORIENTATION_LABELS,
-                                             SCALE_LENGTH_LABELS,
-                                             SCALE_STYLE_LABELS,
-                                             SCALE_UNIT_LABELS,
-                                             _legend_fields, name_for)
 
 
 class ValuesMixin:
@@ -180,7 +177,7 @@ class ValuesMixin:
         numbers fall back or clamp rather than raise."""
         defaults = LegendOptions()
         values = {}
-        for field, kind, extra in _legend_fields():
+        for field, kind, extra in legend_fields():
             var, default = self.legend_vars[field], getattr(defaults, field)
             if kind == "choice":
                 value = extra.get(var.get(), default)
@@ -200,7 +197,7 @@ class ValuesMixin:
 
     def set_legend_options(self, options: LegendOptions) -> None:
         """Push a stored options object back into the widgets."""
-        for field, kind, extra in _legend_fields():
+        for field, kind, extra in legend_fields():
             var, value = self.legend_vars[field], getattr(options, field)
             if kind == "choice":
                 var.set(name_for(extra, value))
