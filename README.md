@@ -26,6 +26,32 @@ request is merged into `main`.
 
 The [Releases tab](../../releases) is the only official download source.
 
+### Checking a download
+
+Each release has a `SHA256SUMS` file with the checksum of every download. In
+the folder you downloaded to:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS      # Linux
+shasum -a 256 --check --ignore-missing SHA256SUMS  # macOS
+```
+
+On Windows, compare `Get-FileHash PyMappr-Setup-<version>.exe` in PowerShell
+with the file's line in `SHA256SUMS`.
+
+The Linux packages and `SHA256SUMS` are also signed with
+[Sigstore](https://www.sigstore.dev), which proves that this repository's
+release workflow built them. Download the matching `.sigstore.json` file too,
+then check with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+
+```bash
+file=pymappr_<version>_amd64.deb
+cosign verify-blob --bundle "$file.sigstore.json" \
+  --certificate-identity-regexp '^https://github\.com/CalebHendren/PyMappr/\.github/workflows/build-release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  "$file"
+```
+
 ## Quick start from source
 
 Requires Python 3.11+ with Tk support.
